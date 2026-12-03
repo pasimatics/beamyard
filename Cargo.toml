@@ -32,6 +32,29 @@ clap = { version = "4", features = ["derive"] }
 quick-xml = { version = "0.42", features = ["serialize"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 ron = "0.12"
+serde_json = "1"
+schemars = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "io-std", "io-util", "time", "fs"] }
+tokio-tungstenite = "0.30"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rmcp = { version = "3.12", default-features = false, features = ["base64", "macros", "server", "transport-io", "transport-streamable-http-server"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tower-http = { version = "0.6", features = ["fs"] }
+
+# Rendering / app (only by-render and by-app). No audio (no alsa on build hosts);
+# Wayland is opt-in via the `wayland` feature of by-app (needs libwayland-dev).
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std", "async_executor", "multi_threaded", "bevy_log", "bevy_state", "bevy_asset",
+    "bevy_window", "bevy_winit", "x11", "webgl2",
+    "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_light", "bevy_camera",
+    "bevy_color", "bevy_mesh", "bevy_mikktspace", "bevy_image", "bevy_shader", "bevy_material",
+    "bevy_gltf", "bevy_gizmos", "bevy_gizmos_render", "bevy_post_process", "bevy_anti_alias",
+    "tonemapping_luts", "smaa_luts", "ktx2", "zstd_rust", "png", "hdr", "mouse", "keyboard",
+] }
+bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts"] }
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+web-sys = "0.3"
 
 [profile.dev]
 opt-level = 1
