@@ -1,0 +1,15 @@
+[package]
+name = "by-sacn"
+description = "sACN / E1.31 receiver with priority merging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+by-core.workspace = true
+by-dmx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+socket2.workspace = true
+uuid.workspace = true

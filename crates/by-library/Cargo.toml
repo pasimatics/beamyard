@@ -1,0 +1,13 @@
+[package]
+name = "by-library"
+description = "Asset library and parametric generators (truss, decks, ...)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+by-core.workspace = true
+glam.workspace = true
+serde.workspace = true
+thiserror.workspace = true

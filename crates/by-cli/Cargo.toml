@@ -1,0 +1,22 @@
+[package]
+name = "by-cli"
+description = "Beamyard headless tools: DMX monitor, test sender, GDTF check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+by-core.workspace = true
+by-dmx.workspace = true
+by-artnet.workspace = true
+by-sacn.workspace = true
+by-gdtf.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[[bin]]
+name = "by"
+path = "src/main.rs"

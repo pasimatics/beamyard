@@ -1,0 +1,16 @@
+[package]
+name = "by-gdtf"
+description = "GDTF and MVR parser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+by-core.workspace = true
+thiserror.workspace = true
+quick-xml.workspace = true
+zip.workspace = true
+serde.workspace = true
+tracing.workspace = true
+glam.workspace = true

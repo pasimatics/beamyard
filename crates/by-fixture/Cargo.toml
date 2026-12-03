@@ -1,0 +1,12 @@
+[package]
+name = "by-fixture"
+description = "Evaluate DMX values into fixture attribute state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+by-core.workspace = true
+by-gdtf.workspace = true
+thiserror.workspace = true

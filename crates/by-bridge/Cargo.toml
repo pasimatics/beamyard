@@ -1,0 +1,17 @@
+[package]
+name = "by-bridge"
+description = "Native network bridge: Art-Net/sACN in, WebSocket out to browser clients; serves the web build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+by-core.workspace = true
+by-dmx.workspace = true
+by-artnet.workspace = true
+by-sacn.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
