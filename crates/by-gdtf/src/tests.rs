@@ -80,8 +80,8 @@ fn moving_spot_structure() {
     // Mode / channels.
     let mode = ft.mode("standard").unwrap();
     assert_eq!(mode.name, "Standard");
-    assert_eq!(ft.mode_footprint("Standard"), Some(18));
-    assert_eq!(mode.direct_footprint(), 18);
+    assert_eq!(ft.mode_footprint("Standard"), Some(19));
+    assert_eq!(mode.direct_footprint(), 19);
     let pan = mode.channel_by_name("Yoke_Pan").unwrap();
     assert_eq!(pan.offset, vec![1, 2]);
     assert_eq!(pan.bytes(), 2);
@@ -144,6 +144,10 @@ fn led_par_virtual_dimmer() {
     let dim = m.channel_for_attribute("Dimmer").unwrap();
     assert!(dim.is_virtual());
     assert_eq!(dim.default_value(), 255);
+    assert_eq!(m.relations.len(), 4);
+    assert_eq!(m.relations[0].master, "Beam_Dimmer");
+    assert_eq!(m.relations[0].follower, "Beam_ColorAdd_R.ColorAdd_R.Red");
+    assert_eq!(m.relations[0].relation_type, "Multiply");
 }
 
 #[test]
@@ -192,6 +196,7 @@ fn messy_xml_is_tolerated() {
             <LogicalChannel Attribute="Foo"><ChannelFunction Wheel="Nope"/></LogicalChannel>
           </DMXChannel>
         </DMXChannels>
+        <Relations><Relation Name="R" Master="Body_Nope" Follower="Body_Dimmer" Type="Multiply"/></Relations>
       </DMXMode>
     </DMXModes>
   </FixtureType>
@@ -215,6 +220,8 @@ fn messy_xml_is_tolerated() {
     assert!(w.contains("unknown wheel"), "{w}");
     assert!(w.contains("unknown geometry"), "{w}");
     assert!(w.contains("FancyThing"), "{w}");
+    assert!(w.contains("relation \"R\" master"), "{w}");
+    assert!(!w.contains("follower"), "{w}");
 }
 
 #[test]

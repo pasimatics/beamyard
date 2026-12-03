@@ -12,17 +12,27 @@
 //!
 //! Supported attributes: Dimmer (incl. virtual dimmers), Pan/Tilt,
 //! Shutter/Strobe, ColorAdd_*/ColorRGB_* (additive), ColorSub_C/M/Y,
-//! color wheels, CTO/CTC/CTB, gobo wheels with index/rotation, prisms,
-//! Zoom, Focus, Frost, Iris. Multi-instance fixtures (GDTF geometry
-//! references) produce one [`CellState`] per instance. Channels in DMX
-//! breaks other than 1 are ignored.
+//! color wheels (slots, continuous scroll with split colors, spin),
+//! CTO/CTC/CTB, gobo wheels (slot, shake, wheel spin, index/rotation),
+//! prisms (facets, index/rotation, wheel spin), Zoom, Focus, Frost, Iris.
+//! Mode `Relations` (`Multiply`, `Override`) are applied.
+//!
+//! Multi-instance fixtures (GDTF geometry references) produce one
+//! [`CellState`] per instance; fixtures with several beams and no
+//! references produce one cell per beam. Channels in DMX breaks other than
+//! 1 are ignored (multi-universe fixtures are out of scope).
+//!
+//! Wheel position convention: for a wheel function without a matching
+//! channel set, the physical value is the 1-based slot position
+//! (fractional = between two slots, wrapping after the last slot), or an
+//! angle in degrees when the physical range exceeds the slot count.
 
 mod color;
 mod evaluator;
 mod state;
 
 pub use evaluator::FixtureEvaluator;
-pub use state::{CellState, FixtureState, GoboRef, Shutter};
+pub use state::{CellState, ColorSplit, FixtureState, GoboRef, Shutter};
 
 /// Errors creating a [`FixtureEvaluator`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

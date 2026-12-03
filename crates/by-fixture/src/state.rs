@@ -26,6 +26,19 @@ pub struct GoboRef {
     pub media_file: Option<String>,
 }
 
+/// Two adjacent color wheel slots both in the beam (wheel stopped between
+/// slots, or a continuous scroll position).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColorSplit {
+    /// Linear RGB (max component 1) of the slot the wheel moves away from.
+    pub from: [f32; 3],
+    /// Linear RGB (max component 1) of the next slot.
+    pub to: [f32; 3],
+    /// 0..1: how far the wheel has moved from `from` towards `to`, i.e. the
+    /// fraction of the beam covered by `to`.
+    pub position: f32,
+}
+
 /// State of one cell of a multi-instance fixture (e.g. a blinder lamp or an
 /// LED pixel defined through a GDTF geometry reference).
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +51,9 @@ pub struct CellState {
     pub intensity: f32,
     /// Linear RGB 0..1.
     pub color: [f32; 3],
+    /// Instance paths of the beams belonging to this cell (as in
+    /// `by_gdtf::GeometryInstance::path`, e.g. `"Body/Cell 1/Beam"`).
+    pub beams: Vec<String>,
 }
 
 /// Everything the renderer needs to draw a fixture for one frame.
@@ -69,8 +85,28 @@ pub struct FixtureState {
     pub frost: f32,
     /// 0..1, 1 = fully open.
     pub iris: f32,
-    /// Per-cell state for multi-instance fixtures; empty otherwise.
+    /// Per-cell state for multi-instance fixtures (geometry references) and
+    /// fixtures with several beams; empty otherwise.
     pub cells: Vec<CellState>,
+    /// Continuous color wheel rotation in degrees/second (0 = none). While
+    /// the wheel spins no slot color is applied to `color`.
+    pub color_wheel_spin_dps: f32,
+    /// Set when the color wheel sits between two slots. `color` then holds
+    /// the blend of both (weighted by `position`); renderers that can draw
+    /// split beams use this instead.
+    pub color_split: Option<ColorSplit>,
+    /// Indexed prism rotation in degrees.
+    pub prism_rotation_deg: f32,
+    /// Continuous prism rotation in degrees/second (0 = none).
+    pub prism_spin_dps: f32,
+    /// Continuous prism wheel rotation in degrees/second (0 = none).
+    pub prism_wheel_spin_dps: f32,
+    /// Continuous gobo *wheel* rotation (the wheel scrolling through slots,
+    /// not the gobo spinning in place) in degrees/second (0 = none). While
+    /// the wheel spins, `gobo` is `None`.
+    pub gobo_wheel_spin_dps: f32,
+    /// Gobo shake frequency in Hz (0 = no shake).
+    pub gobo_shake_hz: f32,
 }
 
 impl FixtureState {
@@ -91,6 +127,13 @@ impl FixtureState {
             frost: 0.0,
             iris: 1.0,
             cells: Vec::new(),
+            color_wheel_spin_dps: 0.0,
+            color_split: None,
+            prism_rotation_deg: 0.0,
+            prism_spin_dps: 0.0,
+            prism_wheel_spin_dps: 0.0,
+            gobo_wheel_spin_dps: 0.0,
+            gobo_shake_hz: 0.0,
         }
     }
 

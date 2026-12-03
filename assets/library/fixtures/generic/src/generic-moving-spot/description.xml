@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <GDTF DataVersion="1.1">
-  <FixtureType Name="Generic Moving Spot" ShortName="GenSpot" LongName="Generic LED Moving Spot" Manufacturer="Generic" Description="Built-in generic moving head spot: 16-bit pan 540 / tilt 270, CMY, color wheel, rotating gobo wheel, 3-facet prism, zoom 10-40 degrees, focus, frost." FixtureTypeID="8a6e4f1c-3b2d-4c5e-9f10-2a3b4c5d6e01" Thumbnail="" RefFT="" CanHaveChildren="Yes">
+  <FixtureType Name="Generic Moving Spot" ShortName="GenSpot" LongName="Generic LED Moving Spot" Manufacturer="Generic" Description="Built-in generic moving head spot: 16-bit pan 540 / tilt 270, CMY, color wheel, rotating gobo wheel, 3-facet rotating prism, color wheel scroll/spin, gobo shake/wheel spin, zoom 10-40 degrees, focus, frost." FixtureTypeID="8a6e4f1c-3b2d-4c5e-9f10-2a3b4c5d6e01" Thumbnail="" RefFT="" CanHaveChildren="Yes">
     <AttributeDefinitions>
       <ActivationGroups>
         <ActivationGroup Name="PanTilt"/>
@@ -43,13 +43,17 @@
         <Attribute Name="ColorSub_M" Pretty="M" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.320000,0.154000,28.480000"/>
         <Attribute Name="ColorSub_Y" Pretty="Y" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.419300,0.505300,92.780000"/>
         <Attribute Name="Color1" Pretty="C1" Feature="Color.Color" PhysicalUnit="None"/>
+        <Attribute Name="Color1WheelIndex" Pretty="C1 Index" MainAttribute="Color1" Feature="Color.Color" PhysicalUnit="None"/>
         <Attribute Name="Color1WheelSpin" Pretty="C1 Spin" MainAttribute="Color1" Feature="Color.Color" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="CTO" Pretty="CTO" Feature="Color.Color" PhysicalUnit="Temperature"/>
         <Attribute Name="Gobo1" Pretty="G1" ActivationGroup="Gobo1" Feature="Gobo.Gobo" PhysicalUnit="None"/>
+        <Attribute Name="Gobo1SelectShake" Pretty="G1 Shake" MainAttribute="Gobo1" ActivationGroup="Gobo1" Feature="Gobo.Gobo" PhysicalUnit="Frequency"/>
         <Attribute Name="Gobo1WheelSpin" Pretty="G1 Spin" MainAttribute="Gobo1" ActivationGroup="Gobo1" Feature="Gobo.Gobo" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="Gobo1Pos" Pretty="G1 &lt;&gt;" MainAttribute="Gobo1" ActivationGroup="Gobo1Pos" Feature="Gobo.Gobo" PhysicalUnit="Angle"/>
         <Attribute Name="Gobo1PosRotate" Pretty="G1 Rotate" MainAttribute="Gobo1Pos" ActivationGroup="Gobo1Pos" Feature="Gobo.Gobo" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="Prism1" Pretty="Prism1" ActivationGroup="Prism" Feature="Beam.Beam" PhysicalUnit="None"/>
+        <Attribute Name="Prism1Pos" Pretty="Prism1 &lt;&gt;" MainAttribute="Prism1" ActivationGroup="Prism" Feature="Beam.Beam" PhysicalUnit="Angle"/>
+        <Attribute Name="Prism1PosRotate" Pretty="Prism1 Rotate" MainAttribute="Prism1" ActivationGroup="Prism" Feature="Beam.Beam" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="Zoom" Pretty="Zoom" Feature="Focus.Focus" PhysicalUnit="Angle"/>
         <Attribute Name="Focus1" Pretty="Focus1" Feature="Focus.Focus" PhysicalUnit="None"/>
         <Attribute Name="Frost1" Pretty="Frost1" Feature="Beam.Beam" PhysicalUnit="None"/>
@@ -114,7 +118,7 @@
       </Geometry>
     </Geometries>
     <DMXModes>
-      <DMXMode Name="Standard" Description="18 channels, 16-bit pan/tilt/dimmer" Geometry="Base">
+      <DMXMode Name="Standard" Description="19 channels, 16-bit pan/tilt/dimmer" Geometry="Base">
         <DMXChannels>
           <DMXChannel DMXBreak="1" Offset="1,2" InitialFunction="Yoke_Pan.Pan.Pan" Highlight="None" Geometry="Yoke">
             <LogicalChannel Attribute="Pan" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
@@ -164,14 +168,15 @@
             <LogicalChannel Attribute="Color1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
               <ChannelFunction Name="Color Wheel" Attribute="Color1" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="0" RealFade="0" RealAcceleration="0" Wheel="Color1">
                 <ChannelSet Name="Open" DMXFrom="0/1" WheelSlotIndex="1"/>
-                <ChannelSet Name="Red" DMXFrom="16/1" WheelSlotIndex="2"/>
-                <ChannelSet Name="Orange" DMXFrom="32/1" WheelSlotIndex="3"/>
-                <ChannelSet Name="Yellow" DMXFrom="48/1" WheelSlotIndex="4"/>
-                <ChannelSet Name="Green" DMXFrom="64/1" WheelSlotIndex="5"/>
-                <ChannelSet Name="Cyan" DMXFrom="80/1" WheelSlotIndex="6"/>
-                <ChannelSet Name="Blue" DMXFrom="96/1" WheelSlotIndex="7"/>
-                <ChannelSet Name="Magenta" DMXFrom="112/1" WheelSlotIndex="8"/>
+                <ChannelSet Name="Red" DMXFrom="8/1" WheelSlotIndex="2"/>
+                <ChannelSet Name="Orange" DMXFrom="16/1" WheelSlotIndex="3"/>
+                <ChannelSet Name="Yellow" DMXFrom="24/1" WheelSlotIndex="4"/>
+                <ChannelSet Name="Green" DMXFrom="32/1" WheelSlotIndex="5"/>
+                <ChannelSet Name="Cyan" DMXFrom="40/1" WheelSlotIndex="6"/>
+                <ChannelSet Name="Blue" DMXFrom="48/1" WheelSlotIndex="7"/>
+                <ChannelSet Name="Magenta" DMXFrom="56/1" WheelSlotIndex="8"/>
               </ChannelFunction>
+              <ChannelFunction Name="Color Wheel Scroll" Attribute="Color1WheelIndex" OriginalAttribute="" DMXFrom="64/1" Default="64/1" PhysicalFrom="1" PhysicalTo="9" RealFade="0" RealAcceleration="0" Wheel="Color1"/>
               <ChannelFunction Name="Color Wheel Spin" Attribute="Color1WheelSpin" OriginalAttribute="" DMXFrom="128/1" Default="128/1" PhysicalFrom="-360" PhysicalTo="360" RealFade="0" RealAcceleration="0"/>
             </LogicalChannel>
           </DMXChannel>
@@ -184,13 +189,22 @@
             <LogicalChannel Attribute="Gobo1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
               <ChannelFunction Name="Gobo Wheel" Attribute="Gobo1" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="0" RealFade="0" RealAcceleration="0" Wheel="Gobo1">
                 <ChannelSet Name="Open" DMXFrom="0/1" WheelSlotIndex="1"/>
-                <ChannelSet Name="Dots" DMXFrom="16/1" WheelSlotIndex="2"/>
-                <ChannelSet Name="Star" DMXFrom="32/1" WheelSlotIndex="3"/>
-                <ChannelSet Name="Bars" DMXFrom="48/1" WheelSlotIndex="4"/>
-                <ChannelSet Name="Ring" DMXFrom="64/1" WheelSlotIndex="5"/>
-                <ChannelSet Name="Triangle" DMXFrom="80/1" WheelSlotIndex="6"/>
-                <ChannelSet Name="Breakup" DMXFrom="96/1" WheelSlotIndex="7"/>
-                <ChannelSet Name="Cross" DMXFrom="112/1" WheelSlotIndex="8"/>
+                <ChannelSet Name="Dots" DMXFrom="8/1" WheelSlotIndex="2"/>
+                <ChannelSet Name="Star" DMXFrom="16/1" WheelSlotIndex="3"/>
+                <ChannelSet Name="Bars" DMXFrom="24/1" WheelSlotIndex="4"/>
+                <ChannelSet Name="Ring" DMXFrom="32/1" WheelSlotIndex="5"/>
+                <ChannelSet Name="Triangle" DMXFrom="40/1" WheelSlotIndex="6"/>
+                <ChannelSet Name="Breakup" DMXFrom="48/1" WheelSlotIndex="7"/>
+                <ChannelSet Name="Cross" DMXFrom="56/1" WheelSlotIndex="8"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Gobo Shake" Attribute="Gobo1SelectShake" OriginalAttribute="" DMXFrom="64/1" Default="64/1" PhysicalFrom="1" PhysicalTo="10" RealFade="0" RealAcceleration="0" Wheel="Gobo1">
+                <ChannelSet Name="Dots Shake" DMXFrom="64/1" WheelSlotIndex="2" PhysicalFrom="1" PhysicalTo="10"/>
+                <ChannelSet Name="Star Shake" DMXFrom="72/1" WheelSlotIndex="3" PhysicalFrom="1" PhysicalTo="10"/>
+                <ChannelSet Name="Bars Shake" DMXFrom="80/1" WheelSlotIndex="4" PhysicalFrom="1" PhysicalTo="10"/>
+                <ChannelSet Name="Ring Shake" DMXFrom="88/1" WheelSlotIndex="5" PhysicalFrom="1" PhysicalTo="10"/>
+                <ChannelSet Name="Triangle Shake" DMXFrom="96/1" WheelSlotIndex="6" PhysicalFrom="1" PhysicalTo="10"/>
+                <ChannelSet Name="Breakup Shake" DMXFrom="104/1" WheelSlotIndex="7" PhysicalFrom="1" PhysicalTo="10"/>
+                <ChannelSet Name="Cross Shake" DMXFrom="112/1" WheelSlotIndex="8" PhysicalFrom="1" PhysicalTo="10"/>
               </ChannelFunction>
               <ChannelFunction Name="Gobo Wheel Spin" Attribute="Gobo1WheelSpin" OriginalAttribute="" DMXFrom="128/1" Default="128/1" PhysicalFrom="-360" PhysicalTo="360" RealFade="0" RealAcceleration="0"/>
             </LogicalChannel>
@@ -222,6 +236,12 @@
           <DMXChannel DMXBreak="1" Offset="18" InitialFunction="Beam_Frost1.Frost1.Frost" Highlight="None" Geometry="Beam">
             <LogicalChannel Attribute="Frost1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
               <ChannelFunction Name="Frost" Attribute="Frost1" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="19" InitialFunction="Beam_Prism1Pos.Prism1Pos.Prism Index" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Prism1Pos" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Prism Index" Attribute="Prism1Pos" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="360" RealFade="0" RealAcceleration="0"/>
+              <ChannelFunction Name="Prism Rotate" Attribute="Prism1PosRotate" OriginalAttribute="" DMXFrom="128/1" Default="128/1" PhysicalFrom="-180" PhysicalTo="180" RealFade="0" RealAcceleration="0"/>
             </LogicalChannel>
           </DMXChannel>
         </DMXChannels>

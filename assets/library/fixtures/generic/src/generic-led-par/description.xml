@@ -129,7 +129,12 @@
             </LogicalChannel>
           </DMXChannel>
         </DMXChannels>
-        <Relations/>
+        <Relations>
+          <Relation Name="Virtual Dimmer R" Master="Beam_Dimmer" Follower="Beam_ColorAdd_R.ColorAdd_R.Red" Type="Multiply"/>
+          <Relation Name="Virtual Dimmer G" Master="Beam_Dimmer" Follower="Beam_ColorAdd_G.ColorAdd_G.Green" Type="Multiply"/>
+          <Relation Name="Virtual Dimmer B" Master="Beam_Dimmer" Follower="Beam_ColorAdd_B.ColorAdd_B.Blue" Type="Multiply"/>
+          <Relation Name="Virtual Dimmer W" Master="Beam_Dimmer" Follower="Beam_ColorAdd_W.ColorAdd_W.White" Type="Multiply"/>
+        </Relations>
         <FTMacros/>
       </DMXMode>
     </DMXModes>

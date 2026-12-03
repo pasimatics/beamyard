@@ -157,6 +157,17 @@ impl FixtureType {
                     mode.name, mode.geometry
                 ));
             }
+            for rel in &mode.relations {
+                for (role, name) in [("master", &rel.master), ("follower", &rel.follower)] {
+                    let chan = name.split('.').next().unwrap_or(name);
+                    if mode.channel_by_name(chan).is_none() {
+                        w.push(format!(
+                            "mode {:?}: relation {:?} {role} {name:?} matches no DMX channel",
+                            mode.name, rel.name
+                        ));
+                    }
+                }
+            }
             for ch in &mode.channels {
                 if self.find_geometry(&ch.geometry).is_none() {
                     w.push(format!(
