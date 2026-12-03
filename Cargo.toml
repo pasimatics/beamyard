@@ -18,6 +18,7 @@ by-fixture = { path = "crates/by-fixture" }
 by-library = { path = "crates/by-library" }
 by-render = { path = "crates/by-render" }
 by-bridge = { path = "crates/by-bridge" }
+by-builder = { path = "crates/by-builder" }
 
 glam = { version = "0.33", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
