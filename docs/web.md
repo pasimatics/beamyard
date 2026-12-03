@@ -87,7 +87,9 @@ Natively the bundled generic fixtures are preloaded synchronously at
 startup; the asset root is `$BEAMYARD_ASSETS`, `./assets`, or the
 workspace `assets/` when run via cargo.
 
-User files (GDTF, MVR) are loaded via upload in the browser (planned).
+User files (GDTF, MVR, `.byard`) are loaded via File → Open / Import in the browser (file picker). Uploaded GDTFs last for the session.
+
+Test hooks: `?select=<name>` selects an object at startup; `?haze=0.6&gobo=3&prism=3&split=0.5&proj=0` forces a look (natively via `BEAMYARD_SELECT` / `BEAMYARD_LOOK`).
 
 ## Native-only extras
 

@@ -9,13 +9,16 @@
 //! `scene_changed` event.
 
 use crate::EditorHistory;
+use crate::project::{ProjectState, RecentFiles};
 use bevy::prelude::*;
 use by_core::control::{
     CONTROL_PROTOCOL_VERSION, ControlError, ControlErrorCode, ControlEvent, ControlMethod,
     ControlRequest, ControlResponse, ControlResult, ControlState,
 };
 use by_render::SceneResource;
+use by_render::gizmo::TransformGizmo;
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -194,7 +197,7 @@ pub fn apply_request(
             );
             (resp, None)
         }
-        // TODO(control): project files (save_project) once a project format exists.
+        // `save_project` needs the project state: see [`save_project`].
         _ => {
             let mut state = ControlState {
                 scene: std::mem::take(scene),
@@ -210,16 +213,69 @@ pub fn apply_request(
     }
 }
 
+/// Answers `save_project`: saves to `path` (relative paths resolve against
+/// the app's working directory) or to the project's current file.
+pub fn save_project(
+    state: &mut ProjectState,
+    scene: &by_core::Scene,
+    gizmo: &TransformGizmo,
+    id: u64,
+    path: Option<String>,
+) -> ControlResponse {
+    let path = match path.map(PathBuf::from).or_else(|| state.path.clone()) {
+        Some(mut p) => {
+            if p.extension().is_none() {
+                p.set_extension(by_core::project::PROJECT_EXTENSION);
+            }
+            p
+        }
+        None => {
+            return ControlResponse::err(
+                id,
+                ControlError::new(
+                    ControlErrorCode::InvalidRequest,
+                    "the project has no file yet; pass a path",
+                ),
+            );
+        }
+    };
+    match crate::project::save_to(state, scene, gizmo, path) {
+        Ok(p) => ControlResponse::ok(
+            id,
+            ControlResult::Saved {
+                path: p.display().to_string(),
+            },
+        ),
+        Err(e) => ControlResponse::err(id, ControlError::new(ControlErrorCode::Internal, e)),
+    }
+}
+
 fn handle_requests(
     mut server: ResMut<ControlServer>,
     mut scene: ResMut<SceneResource>,
     mut history: ResMut<EditorHistory>,
+    mut project: ResMut<ProjectState>,
+    mut recent: ResMut<RecentFiles>,
+    gizmo: Res<TransformGizmo>,
 ) {
     let incoming: Vec<Incoming> = {
         let rx = server.requests.lock().unwrap_or_else(|e| e.into_inner());
         rx.try_iter().collect()
     };
     for Incoming { request, reply } in incoming {
+        if let ControlMethod::SaveProject { path } = &request.method {
+            let resp = save_project(&mut project, &scene.0, &gizmo, request.id, path.clone());
+            if resp.error.is_none()
+                && let Some(p) = &project.path
+            {
+                recent.push(p.clone());
+            }
+            let _ = reply.send(serde_json::to_string(&resp).expect("response serializes"));
+            continue;
+        }
+        if matches!(request.method, ControlMethod::ReplaceScene { .. }) {
+            project.forced_dirty = true;
+        }
         let mut revision = server.revision;
         let (resp, event) = apply_request(
             &mut scene.bypass_change_detection().0,
@@ -310,5 +366,41 @@ mod tests {
         );
         assert!(scene.objects.is_empty());
         assert_eq!(rev, 2);
+    }
+
+    #[test]
+    fn save_project_writes_file() {
+        let mut scene = by_core::Scene::default();
+        scene.add("x", ObjectKind::Group, Transform::default());
+        let mut state = ProjectState::new("Show", &by_core::Scene::default());
+        state.update_dirty(&scene);
+        let gizmo = TransformGizmo::default();
+        let r = save_project(&mut state, &scene, &gizmo, 7, None);
+        assert_eq!(r.error.unwrap().code, ControlErrorCode::InvalidRequest);
+        let path = std::env::temp_dir().join(format!("by-ctl-{}", by_core::ObjectId::new().0));
+        let r = save_project(
+            &mut state,
+            &scene,
+            &gizmo,
+            8,
+            Some(path.display().to_string()),
+        );
+        let saved = path.with_extension("byard");
+        assert_eq!(
+            r.into_result().unwrap(),
+            ControlResult::Saved {
+                path: saved.display().to_string()
+            }
+        );
+        assert!(!state.is_dirty());
+        // Second save goes to the same file.
+        assert!(
+            save_project(&mut state, &scene, &gizmo, 9, None)
+                .error
+                .is_none()
+        );
+        let p = by_core::project::Project::load(&saved).unwrap();
+        assert_eq!(p.scene, scene);
+        std::fs::remove_file(saved).unwrap();
     }
 }

@@ -4,8 +4,12 @@
 //! - right or middle drag: pan
 //! - wheel: zoom (dolly towards the focus)
 //! - `F`: frame the selection (or the whole scene if nothing is selected)
+//!
+//! Left-drag orbiting is suppressed while the transform gizmo or a
+//! placement owns the mouse ([`crate::gizmo::GizmoInteraction`]).
 
-use crate::{ObjectBounds, SceneObjectRef, Selection, ViewportInput};
+use crate::gizmo::GizmoInteraction;
+use crate::{HiddenObjects, ObjectBounds, SceneObjectRef, Selection, ViewportInput};
 use bevy::camera::Hdr;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::post_process::bloom::Bloom;
@@ -90,8 +94,9 @@ fn spawn_camera(mut commands: Commands) {
     ));
 }
 
-fn orbit_input(
+pub(crate) fn orbit_input(
     input: Res<ViewportInput>,
+    gizmo: Option<Res<GizmoInteraction>>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
@@ -102,7 +107,8 @@ fn orbit_input(
     }
     for (mut cam, proj, camera) in &mut q {
         let delta = motion.delta;
-        if buttons.pressed(MouseButton::Left) && delta != Vec2::ZERO {
+        let captured = gizmo.as_ref().is_some_and(|g| g.captured);
+        if buttons.pressed(MouseButton::Left) && delta != Vec2::ZERO && !captured {
             cam.yaw -= delta.x * cam.orbit_speed;
             cam.pitch = (cam.pitch + delta.y * cam.orbit_speed).clamp(-1.55, 1.55);
         }
@@ -140,6 +146,7 @@ fn frame_selection(
     input: Res<ViewportInput>,
     keys: Res<ButtonInput<KeyCode>>,
     selection: Res<Selection>,
+    hidden: Option<Res<HiddenObjects>>,
     objects: Query<(&SceneObjectRef, &GlobalTransform, Option<&ObjectBounds>)>,
     mut cams: Query<(&mut OrbitCamera, &Projection)>,
 ) {
@@ -149,7 +156,10 @@ fn frame_selection(
     let mut min = Vec3::splat(f32::MAX);
     let mut max = Vec3::splat(f32::MIN);
     for (r, gt, bounds) in &objects {
-        if selection.0.is_some_and(|s| s != r.0) {
+        if !selection.is_empty() && !selection.contains(r.0) {
+            continue;
+        }
+        if selection.is_empty() && hidden.as_ref().is_some_and(|h| h.0.contains(&r.0)) {
             continue;
         }
         let b = bounds.copied().unwrap_or(ObjectBounds {

@@ -19,9 +19,11 @@
 //! - [`patch`]: DMX auto-patch
 //! - [`validate`]: rig checks (patch overlaps, weights, below floor)
 //! - [`layout`]: move/rotate/align/distribute/grid helpers
+//! - [`mvr_import`]: MVR → scene conversion
 
 pub mod fixtures;
 pub mod layout;
+pub mod mvr_import;
 pub mod patch;
 pub mod stage;
 pub mod truss;

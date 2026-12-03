@@ -19,6 +19,9 @@ by-dmx.workspace = true
 by-library.workspace = true
 by-gdtf.workspace = true
 by-render.workspace = true
+by-builder.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true
 tracing.workspace = true
@@ -27,14 +30,15 @@ glam.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 by-artnet.workspace = true
 by-sacn.workspace = true
-serde_json.workspace = true
 tungstenite.workspace = true
+rfd.workspace = true
+pollster.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 uuid = { workspace = true, features = ["js"] }
 wasm-bindgen.workspace = true
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["WebSocket", "MessageEvent", "BinaryType", "Window", "Location", "ErrorEvent", "CloseEvent"] }
+web-sys = { workspace = true, features = ["WebSocket", "MessageEvent", "BinaryType", "Window", "Location", "ErrorEvent", "CloseEvent", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "File", "FileList", "FileReader", "Blob", "BlobPropertyBag", "Url", "Event", "EventTarget", "Storage", "CssStyleDeclaration"] }
 
 [[bin]]
 name = "beamyard"

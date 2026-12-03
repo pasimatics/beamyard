@@ -222,7 +222,10 @@ pub struct FixtureMeshes {
     pub unit_cube: Handle<Mesh>,
     pub unit_cylinder: Handle<Mesh>,
     pub lens_disc: Handle<Mesh>,
+    /// Proxy mesh of the volumetric beam (see `beam_material::beam_volume_mesh`).
     pub beam_cone: Handle<Mesh>,
+    /// Unit quad (normal +Y) for gobo projections.
+    pub beam_quad: Handle<Mesh>,
     pub body: Handle<StandardMaterial>,
     initialized: bool,
 }
@@ -235,7 +238,8 @@ impl FixtureMeshes {
         self.unit_cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
         self.unit_cylinder = meshes.add(Cylinder::new(0.5, 1.0));
         self.lens_disc = meshes.add(Cylinder::new(0.5, 0.01));
-        self.beam_cone = meshes.add(crate::beam::beam_cone_mesh(32, 16));
+        self.beam_cone = meshes.add(crate::beam_material::beam_volume_mesh(32));
+        self.beam_quad = meshes.add(Plane3d::default().mesh().size(1.0, 1.0));
         self.body = materials.add(StandardMaterial {
             base_color: Color::srgb(0.035, 0.035, 0.04),
             metallic: 0.2,
@@ -268,7 +272,6 @@ impl BodyBuilder<'_> {
             perceptual_roughness: 0.1,
             ..default()
         });
-        let beam_mat = self.materials.add(crate::beam::beam_material());
         let lens = c
             .spawn((
                 Mesh3d(self.shared.lens_disc.clone()),
@@ -280,15 +283,11 @@ impl BodyBuilder<'_> {
                 )),
             ))
             .id();
+        // Mesh and material are added by `beam::init_beam_visuals`.
         let cone = c
             .spawn((
-                BeamCone {
-                    material: beam_mat.clone(),
-                    lens_radius,
-                },
+                BeamCone { lens_radius },
                 BeamParams::default(),
-                Mesh3d(self.shared.beam_cone.clone()),
-                MeshMaterial3d(beam_mat),
                 Transform::from_xyz(0.0, -0.022, 0.0),
                 Visibility::Hidden,
                 bevy::light::NotShadowCaster,

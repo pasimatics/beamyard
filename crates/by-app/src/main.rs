@@ -3,8 +3,13 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod control;
 mod demo;
+mod editing;
+mod files;
 mod net;
+mod project;
+mod tools;
 mod ui;
+mod user_fixtures;
 
 use bevy::asset::AssetMetaCheck;
 use bevy::camera::visibility::RenderLayers;
@@ -36,6 +41,11 @@ fn main() {
     let mut profiles = FixtureProfiles::default();
     #[cfg(not(target_arch = "wasm32"))]
     demo::preload_generic_profiles(std::path::Path::new(&assets_dir()), &mut profiles);
+    let demo_scene = if std::env::var("BEAMYARD_EMPTY").is_ok() {
+        by_core::Scene::default()
+    } else {
+        demo::demo_scene(&profiles)
+    };
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -64,8 +74,14 @@ fn main() {
     })
     .add_plugins(BeamyardRenderPlugin)
     .add_plugins(net::NetPlugin)
-    .insert_resource(SceneResource(demo::demo_scene(&profiles)))
+    .insert_resource(project::ProjectState::new("Demo", &demo_scene))
+    .insert_resource(SceneResource(demo_scene))
     .insert_resource(profiles)
+    .init_resource::<project::ProjectActions>()
+    .init_resource::<project::StatusMessage>()
+    .insert_resource(project::RecentFiles::load())
+    .init_resource::<files::FileInbox>()
+    .init_resource::<user_fixtures::UserFixtures>()
     .init_resource::<EditorHistory>()
     .init_resource::<ui::UiState>()
     .init_resource::<NetStatus>()
@@ -73,9 +89,26 @@ fn main() {
         enabled: std::env::var("BEAMYARD_NO_DEMO").is_err(),
         was_enabled: false,
     })
-    .add_systems(Startup, spawn_ui_camera)
+    .add_systems(Startup, (spawn_ui_camera, open_startup_file))
     .add_systems(EguiPrimaryContextPass, ui::ui_system)
-    .add_systems(Update, run_demo_generator);
+    .add_systems(
+        Update,
+        (
+            run_demo_generator,
+            (
+                project::process_project,
+                project::track_dirty,
+                project::autosave,
+            )
+                .chain(),
+            user_fixtures::rebuild_registered.before(by_render::RenderSet::SceneSync),
+            (editing::apply_transform_commits, editing::apply_placements)
+                .after(by_render::gizmo::GizmoSystems),
+            select_on_startup,
+        ),
+    );
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_systems(PreStartup, user_fixtures::load_user_library);
     #[cfg(not(target_arch = "wasm32"))]
     app.add_plugins(control::ControlPlugin);
     #[cfg(not(target_arch = "wasm32"))]
@@ -104,6 +137,65 @@ fn assets_dir() -> String {
     #[cfg(target_arch = "wasm32")]
     {
         "assets".into()
+    }
+}
+
+/// Opens a file given on the command line (native): `beamyard show.byard`
+/// (also `.mvr` / `.gdtf`).
+fn open_startup_file(mut actions: ResMut<project::ProjectActions>) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = std::env::args_os().nth(1) {
+        actions
+            .0
+            .push(project::ProjectAction::OpenPath(std::path::PathBuf::from(
+                path,
+            )));
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = &mut actions;
+}
+
+/// Name of an object to select at startup: `BEAMYARD_SELECT=<name>`
+/// natively, `?select=<name>` on the web (used for screenshots / demos).
+fn startup_selection() -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::env::var("BEAMYARD_SELECT").ok()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let search = web_sys::window()?.location().search().ok()?;
+        let q = search.trim_start_matches('?');
+        q.split('&').find_map(|kv| {
+            let (k, v) = kv.split_once('=')?;
+            (k == "select").then(|| {
+                js_sys::decode_uri_component(&v.replace('+', " "))
+                    .ok()
+                    .and_then(|s| s.as_string())
+                    .unwrap_or_else(|| v.to_string())
+            })
+        })
+    }
+}
+
+fn select_on_startup(
+    scene: Res<SceneResource>,
+    mut selection: ResMut<by_render::Selection>,
+    mut done: Local<bool>,
+) {
+    if *done {
+        return;
+    }
+    *done = true;
+    if let Some(name) = startup_selection() {
+        let ids: Vec<_> = scene
+            .0
+            .objects
+            .iter()
+            .filter(|o| o.name == name)
+            .map(|o| o.id)
+            .collect();
+        selection.set_many(ids);
     }
 }
 

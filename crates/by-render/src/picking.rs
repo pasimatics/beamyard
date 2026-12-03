@@ -1,7 +1,12 @@
 //! Click-to-select in the 3D viewport and selection outline.
+//!
+//! Click selects one object (empty space clears the selection);
+//! Shift/Ctrl/Cmd+click adds or removes an object. Hidden objects
+//! ([`crate::HiddenObjects`]) cannot be picked.
 
 use crate::camera::{MainCamera, corners};
-use crate::{ObjectBounds, SceneObjectRef, Selection, ViewportInput};
+use crate::gizmo::GizmoInteraction;
+use crate::{HiddenObjects, ObjectBounds, SceneObjectRef, Selection, ViewportInput};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use by_core::ObjectId;
@@ -54,8 +59,11 @@ pub fn pick<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn pick_on_click(
+pub(crate) fn pick_on_click(
     input: Res<ViewportInput>,
+    gizmo: Res<GizmoInteraction>,
+    hidden: Res<HiddenObjects>,
+    keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
@@ -65,7 +73,11 @@ fn pick_on_click(
 ) {
     let cursor = window.cursor_position();
     if buttons.just_pressed(MouseButton::Left) {
-        *press_pos = if input.pointer_blocked { None } else { cursor };
+        *press_pos = if input.pointer_blocked || gizmo.captured {
+            None
+        } else {
+            cursor
+        };
     }
     if !buttons.just_released(MouseButton::Left) {
         return;
@@ -73,7 +85,7 @@ fn pick_on_click(
     let (Some(start), Some(cursor)) = (press_pos.take(), cursor) else {
         return;
     };
-    if input.pointer_blocked || start.distance(cursor) > 4.0 {
+    if input.pointer_blocked || gizmo.captured || start.distance(cursor) > 4.0 {
         return;
     }
     let Ok((camera, cam_gt)) = cameras.single() else {
@@ -86,9 +98,27 @@ fn pick_on_click(
     let Ok(ray) = camera.viewport_to_world(cam_gt, cursor - offset) else {
         return;
     };
-    let hit = pick(ray, objects.iter());
-    if selection.0 != hit {
-        selection.0 = hit;
+    let hit = pick(
+        ray,
+        objects.iter().filter(|(r, ..)| !hidden.0.contains(&r.0)),
+    );
+    let additive = keys.any_pressed([
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]);
+    match (hit, additive) {
+        (Some(id), true) => selection.toggle(id),
+        (None, true) => {}
+        (hit, false) => {
+            let new = Selection::single(hit);
+            if *selection != new {
+                *selection = new;
+            }
+        }
     }
 }
 
@@ -97,13 +127,20 @@ fn draw_selection(
     objects: Query<(&SceneObjectRef, &GlobalTransform, &ObjectBounds)>,
     mut gizmos: Gizmos,
 ) {
-    let Some(sel) = selection.0 else { return };
+    if selection.is_empty() {
+        return;
+    }
+    let primary = selection.primary();
     for (r, gt, b) in &objects {
-        if r.0 != sel {
+        if !selection.contains(r.0) {
             continue;
         }
         let c = corners(b.min, b.max).map(|p| gt.transform_point(p));
-        let color = Color::srgb(1.0, 0.75, 0.1);
+        let color = if Some(r.0) == primary {
+            Color::srgb(1.0, 0.75, 0.1)
+        } else {
+            Color::srgb(0.95, 0.55, 0.1)
+        };
         // Edges of the box (corner index bits: x=1, y=2, z=4).
         for (a, bb) in [
             (0, 1),

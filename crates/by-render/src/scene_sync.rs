@@ -109,8 +109,8 @@ fn sync_scene(
             commands.entity(e).despawn();
         }
     }
-    if selection.0.is_some_and(|s| !present.contains(&s)) {
-        selection.0 = None;
+    if selection.ids().iter().any(|s| !present.contains(s)) {
+        selection.retain(|s| present.contains(s));
     }
 
     // Spawn / update.

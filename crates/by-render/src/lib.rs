@@ -7,8 +7,10 @@
 //! - [`camera::OrbitCameraPlugin`]: MA-like orbit/pan/zoom camera, `F` frames the selection
 //! - [`scene_sync::SceneSyncPlugin`]: spawns/updates/despawns entities from the [`SceneResource`]
 //! - [`fixture::FixturePlugin`]: DMX → fixture state → yoke/head pose
-//! - [`beam::BeamPlugin`]: beam cones and spot lights
-//! - [`picking::PickingPlugin`]: click-to-select in the viewport
+//! - [`beam::BeamPlugin`]: volumetric beams, gobo projection and spot lights
+//! - [`look_override::LookOverridePlugin`] (added by the beam plugin): forced test looks (`?haze=0.6&gobo=3` / `BEAMYARD_LOOK`)
+//! - [`picking::PickingPlugin`]: click-to-select in the viewport (Shift/Ctrl adds)
+//! - [`gizmo::GizmoPlugin`]: move/rotate gizmos, grid and connector snapping, placement
 //!
 //! The scene itself lives in core coordinates (Z-up); all conversion to
 //! Bevy's Y-up happens in [`coords`].
@@ -18,13 +20,20 @@
 //! UI wants the mouse/keyboard.
 
 pub mod beam;
+pub mod beam_material;
 pub mod camera;
 pub mod coords;
 pub mod fixture;
+pub mod gizmo;
+pub mod gobo;
 pub mod integration;
 pub mod library;
+pub mod look_override;
 pub mod picking;
+pub mod projection;
 pub mod scene_sync;
+pub mod selection;
+pub mod snap;
 pub mod stage;
 
 pub use bevy;
@@ -42,9 +51,7 @@ pub struct SceneResource(pub Scene);
 #[derive(Resource, Debug, Default, Clone)]
 pub struct DmxSource(pub DmxStore);
 
-/// Currently selected scene object.
-#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Selection(pub Option<ObjectId>);
+pub use selection::{HiddenObjects, Selection};
 
 /// Whether the 3D viewport may react to input. The application sets these
 /// when its UI (egui) consumes the pointer or keyboard.
@@ -61,9 +68,19 @@ pub struct RenderSettings {
     pub beams: bool,
     /// Multiplier for beam cone brightness.
     pub beam_opacity: f32,
-    /// Haze density 0..=1. Reserved for M4 volumetrics; today it only
-    /// scales beam visibility (`0` = haze off → faint beams).
+    /// Haze density 0..=1. Drives the volumetric beams (`0` = haze off →
+    /// faint, cheap beams).
     pub haze: f32,
+    /// Beam rendering quality.
+    pub beam_quality: BeamQuality,
+    /// Ray-march steps per pixel for volumetric beams (1..=64).
+    pub beam_steps: u32,
+    /// Beyond this camera distance (m) beams use a quarter of the steps.
+    pub beam_lod_distance: f32,
+    /// Project gobos/prisms/color splits onto the stage surfaces.
+    pub gobo_projection: bool,
+    /// Bloom intensity of the main camera (0 = off).
+    pub bloom: f32,
     /// Maximum number of fixture spot lights that cast shadows.
     pub max_shadow_casters: usize,
     /// Spot lights per fixture for floor/stage illumination.
@@ -81,7 +98,12 @@ impl Default for RenderSettings {
         Self {
             beams: true,
             beam_opacity: 1.0,
-            haze: 0.0,
+            haze: 0.3,
+            beam_quality: BeamQuality::Volumetric,
+            beam_steps: 16,
+            beam_lod_distance: 40.0,
+            gobo_projection: true,
+            bloom: 0.12,
             max_shadow_casters: 4,
             spot_lights: true,
             work_light: true,
@@ -89,6 +111,16 @@ impl Default for RenderSettings {
             grid: true,
         }
     }
+}
+
+/// How beams are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BeamQuality {
+    /// One analytic sample per pixel: cheap, no haze texture.
+    Simple,
+    /// Ray-marched in-scattering with haze noise and gobo "tubes".
+    #[default]
+    Volumetric,
 }
 
 /// Bundles all Beamyard rendering plugins.
@@ -110,7 +142,10 @@ impl Plugin for BeamyardRenderPlugin {
                 fixture::FixturePlugin,
                 beam::BeamPlugin,
                 picking::PickingPlugin,
-            ));
+                gizmo::GizmoPlugin,
+            ))
+            .init_resource::<HiddenObjects>()
+            .add_systems(Update, selection::apply_hidden.after(RenderSet::SceneSync));
     }
 }
 

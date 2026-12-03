@@ -15,7 +15,7 @@ impl Plugin for StagePlugin {
                 affects_lightmapped_meshes: true,
             })
             .add_systems(Startup, spawn_stage)
-            .add_systems(Update, (draw_grid, toggle_work_light));
+            .add_systems(Update, (draw_grid, toggle_work_light, apply_bloom));
     }
 }
 
@@ -111,4 +111,22 @@ fn draw_grid(settings: Res<RenderSettings>, mut gizmos: Gizmos) {
         Vec3::new(0.0, 0.002, -1.0),
         Color::srgb(0.2, 0.9, 0.2),
     );
+}
+
+/// Applies [`RenderSettings::bloom`] to the main camera. The default is a
+/// little below `Bloom::NATURAL` so full-intensity beams glow without
+/// washing out the stage.
+fn apply_bloom(
+    settings: Res<RenderSettings>,
+    mut q: Query<&mut bevy::post_process::bloom::Bloom, With<crate::camera::MainCamera>>,
+) {
+    for mut bloom in &mut q {
+        if !(settings.is_changed() || bloom.is_added()) {
+            continue;
+        }
+        let i = settings.bloom.clamp(0.0, 1.0);
+        if bloom.intensity != i {
+            bloom.intensity = i;
+        }
+    }
 }
