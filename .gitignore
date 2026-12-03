@@ -4,3 +4,6 @@
 *.swp
 .idea/
 .vscode/
+
+# graphify knowledge graph (rebuilt locally / by the SessionStart hook)
+graphify-out/
