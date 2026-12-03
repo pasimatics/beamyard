@@ -36,6 +36,12 @@ assets/library Library content
 docs/          Architecture, ADRs, protocol notes
 ```
 
+## Download (Windows)
+Ready-made builds are on the [Releases page](https://github.com/pasimatics/beamyard/releases):
+- **Nightly** – rebuilt on every push to `main`
+- `Beamyard-Setup-*.exe` – installer (Start menu entry, optional firewall rule for Art-Net/sACN)
+- `Beamyard-*-windows-x64.zip` – portable: unzip and run `beamyard.exe`
+
 ## Building
 ```sh
 cargo run -p by-app          # editor

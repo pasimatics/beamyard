@@ -119,7 +119,8 @@ fn main() {
     app.run();
 }
 
-/// Asset root: `$BEAMYARD_ASSETS`, `./assets` or the workspace `assets/`
+/// Asset root: `$BEAMYARD_ASSETS`, `./assets`, `assets/` next to the executable
+/// or the workspace `assets/`
 /// (when run via cargo). On the web: `assets` relative to the page.
 fn assets_dir() -> String {
     #[cfg(not(target_arch = "wasm32"))]
@@ -131,6 +132,14 @@ fn assets_dir() -> String {
             return std::env::current_dir()
                 .map(|d| d.join("assets").to_string_lossy().into_owned())
                 .unwrap_or_else(|_| "assets".into());
+        }
+        // Installed / unzipped builds ship `assets/` next to the executable.
+        if let Some(dir) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|p| p.join("assets")))
+            .filter(|dir| dir.join("library").is_dir())
+        {
+            return dir.to_string_lossy().into_owned();
         }
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into()
     }

@@ -1,0 +1,86 @@
+name: Release
+
+# Windows builds: a portable .zip and a setup .exe.
+# - every push to main updates the rolling "nightly" pre-release
+# - tags v* create a normal release
+# - can also be started by hand (Actions → Release → Run workflow)
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.1.0-nightly.$(date -u +%Y%m%d).${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            echo "tag=nightly" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        run: cargo build --release -p by-app -p by-cli -p by-bridge -p by-mcp
+
+      - name: Package
+        shell: bash
+        run: |
+          d=dist/Beamyard
+          mkdir -p "$d"
+          cp target/release/beamyard.exe target/release/by.exe target/release/by-bridge.exe target/release/beamyard-mcp.exe "$d/"
+          cp -r assets "$d/assets"
+          cp installer/README.txt "$d/README.txt"
+          cd dist && 7z a -tzip "../Beamyard-${{ steps.ver.outputs.version }}-windows-x64.zip" Beamyard > /dev/null
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress | Out-Null
+            $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
+          }
+          iscc /Q "/DAppVersion=${{ steps.ver.outputs.version }}" "/DSourceDir=$PWD\dist\Beamyard" /O"$PWD" installer\beamyard.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Beamyard-windows
+          path: |
+            Beamyard-*.zip
+            Beamyard-Setup-*.exe
+
+      - name: Publish release
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.ver.outputs.tag }}"
+          files=(Beamyard-*.zip Beamyard-Setup-*.exe)
+          if [[ "$tag" == nightly ]]; then
+            gh release delete nightly --cleanup-tag -y || true
+            gh release create nightly "${files[@]}" --prerelease --target "$GITHUB_SHA" \
+              --title "Nightly ${{ steps.ver.outputs.version }}" \
+              --notes "Automatic build of main at ${GITHUB_SHA::7}. Download Beamyard-Setup-*.exe (installer) or the .zip (portable, unzip and run beamyard.exe)."
+          else
+            gh release create "$tag" "${files[@]}" --title "Beamyard $tag" --generate-notes
+          fi
