@@ -13,15 +13,35 @@ use serde::{Deserialize, Serialize};
 pub enum SceneCommand {
     /// Add an object. `object.id` is kept, so callers can reference it in
     /// later commands of the same batch.
-    Add { object: SceneObject },
-    Remove { id: ObjectId },
-    SetTransform { id: ObjectId, transform: Transform },
-    Rename { id: ObjectId, name: String },
-    SetParent { id: ObjectId, parent: Option<ObjectId> },
+    Add {
+        object: SceneObject,
+    },
+    Remove {
+        id: ObjectId,
+    },
+    SetTransform {
+        id: ObjectId,
+        transform: Transform,
+    },
+    Rename {
+        id: ObjectId,
+        name: String,
+    },
+    SetParent {
+        id: ObjectId,
+        parent: Option<ObjectId>,
+    },
     /// Patch or unpatch a fixture. Ignored fields stay unchanged.
-    SetPatch { id: ObjectId, address: Option<DmxAddress>, fid: Option<u32> },
+    SetPatch {
+        id: ObjectId,
+        address: Option<DmxAddress>,
+        fid: Option<u32>,
+    },
     /// Several commands applied (and undone) as one step.
-    Batch { label: String, commands: Vec<SceneCommand> },
+    Batch {
+        label: String,
+        commands: Vec<SceneCommand>,
+    },
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -38,7 +58,10 @@ pub enum CommandError {
 
 impl Scene {
     fn index_of(&self, id: ObjectId) -> Result<usize, CommandError> {
-        self.objects.iter().position(|o| o.id == id).ok_or(CommandError::NotFound(id))
+        self.objects
+            .iter()
+            .position(|o| o.id == id)
+            .ok_or(CommandError::NotFound(id))
     }
 
     pub fn get_mut(&mut self, id: ObjectId) -> Option<&mut SceneObject> {
@@ -64,12 +87,18 @@ impl Scene {
                 let parent = self.objects[idx].parent;
                 let mut inverse = Vec::new();
                 for o in self.objects.iter_mut().filter(|o| o.parent == Some(id)) {
-                    inverse.push(SetParent { id: o.id, parent: Some(id) });
+                    inverse.push(SetParent {
+                        id: o.id,
+                        parent: Some(id),
+                    });
                     o.parent = parent;
                 }
                 let object = self.objects.remove(idx);
                 inverse.insert(0, Add { object });
-                Ok(Batch { label: "undo remove".into(), commands: inverse })
+                Ok(Batch {
+                    label: "undo remove".into(),
+                    commands: inverse,
+                })
             }
             SetTransform { id, transform } => {
                 let o = self.get_mut(id).ok_or(CommandError::NotFound(id))?;
@@ -101,10 +130,16 @@ impl Scene {
             SetPatch { id, address, fid } => {
                 let o = self.get_mut(id).ok_or(CommandError::NotFound(id))?;
                 match &mut o.kind {
-                    ObjectKind::Fixture { address: a, fid: f, .. } => {
+                    ObjectKind::Fixture {
+                        address: a, fid: f, ..
+                    } => {
                         let old_a = std::mem::replace(a, address);
                         let old_f = std::mem::replace(f, fid);
-                        Ok(SetPatch { id, address: old_a, fid: old_f })
+                        Ok(SetPatch {
+                            id,
+                            address: old_a,
+                            fid: old_f,
+                        })
                     }
                     _ => Err(CommandError::NotAFixture(id)),
                 }
@@ -124,7 +159,10 @@ impl Scene {
                     }
                 }
                 inverses.reverse();
-                Ok(Batch { label, commands: inverses })
+                Ok(Batch {
+                    label,
+                    commands: inverses,
+                })
             }
         }
     }
@@ -146,14 +184,18 @@ impl History {
     }
 
     pub fn undo(&mut self, scene: &mut Scene) -> Result<bool, CommandError> {
-        let Some(cmd) = self.undo.pop() else { return Ok(false) };
+        let Some(cmd) = self.undo.pop() else {
+            return Ok(false);
+        };
         let inv = scene.apply(cmd)?;
         self.redo.push(inv);
         Ok(true)
     }
 
     pub fn redo(&mut self, scene: &mut Scene) -> Result<bool, CommandError> {
-        let Some(cmd) = self.redo.pop() else { return Ok(false) };
+        let Some(cmd) = self.redo.pop() else {
+            return Ok(false);
+        };
         let inv = scene.apply(cmd)?;
         self.undo.push(inv);
         Ok(true)
@@ -194,9 +236,11 @@ mod tests {
         let mut h = History::default();
         let o = obj("par");
         let id = o.id;
-        h.execute(&mut scene, SceneCommand::Add { object: o }).unwrap();
+        h.execute(&mut scene, SceneCommand::Add { object: o })
+            .unwrap();
         let t = Transform::from_translation(Vec3::new(1.0, 2.0, 3.0));
-        h.execute(&mut scene, SceneCommand::SetTransform { id, transform: t }).unwrap();
+        h.execute(&mut scene, SceneCommand::SetTransform { id, transform: t })
+            .unwrap();
         assert_eq!(scene.get(id).unwrap().transform, t);
         h.undo(&mut scene).unwrap();
         assert_eq!(scene.get(id).unwrap().transform, Transform::default());
@@ -214,7 +258,10 @@ mod tests {
         let missing = ObjectId::new();
         let err = scene.apply(SceneCommand::Batch {
             label: "x".into(),
-            commands: vec![SceneCommand::Add { object: o }, SceneCommand::Remove { id: missing }],
+            commands: vec![
+                SceneCommand::Add { object: o },
+                SceneCommand::Remove { id: missing },
+            ],
         });
         assert!(err.is_err());
         assert!(scene.objects.is_empty());
@@ -227,7 +274,12 @@ mod tests {
         let (pid, cid) = (p.id, c.id);
         scene.apply(SceneCommand::Add { object: p }).unwrap();
         scene.apply(SceneCommand::Add { object: c }).unwrap();
-        scene.apply(SceneCommand::SetParent { id: cid, parent: Some(pid) }).unwrap();
+        scene
+            .apply(SceneCommand::SetParent {
+                id: cid,
+                parent: Some(pid),
+            })
+            .unwrap();
         let inv = scene.apply(SceneCommand::Remove { id: pid }).unwrap();
         assert_eq!(scene.get(cid).unwrap().parent, None);
         scene.apply(inv).unwrap();
@@ -241,9 +293,17 @@ mod tests {
         let (aid, bid) = (a.id, b.id);
         scene.apply(SceneCommand::Add { object: a }).unwrap();
         scene.apply(SceneCommand::Add { object: b }).unwrap();
-        scene.apply(SceneCommand::SetParent { id: bid, parent: Some(aid) }).unwrap();
+        scene
+            .apply(SceneCommand::SetParent {
+                id: bid,
+                parent: Some(aid),
+            })
+            .unwrap();
         assert_eq!(
-            scene.apply(SceneCommand::SetParent { id: aid, parent: Some(bid) }),
+            scene.apply(SceneCommand::SetParent {
+                id: aid,
+                parent: Some(bid)
+            }),
             Err(CommandError::Cycle(aid))
         );
     }
