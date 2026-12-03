@@ -7,7 +7,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
-by-core.workspace = true
 glam.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+ron.workspace = true
