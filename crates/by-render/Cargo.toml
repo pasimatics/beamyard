@@ -12,3 +12,6 @@ by-dmx.workspace = true
 by-fixture.workspace = true
 by-library.workspace = true
 by-gdtf.workspace = true
+glam.workspace = true
+tracing.workspace = true
+bevy.workspace = true

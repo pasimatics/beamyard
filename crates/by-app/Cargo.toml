@@ -6,18 +6,35 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+# Native Wayland support (needs libwayland-dev at build time).
+wayland = ["bevy/wayland"]
+# Prefer WebGPU in the browser (WebGL2 is the default backend for wasm).
+webgpu = ["bevy/webgpu"]
+
 [dependencies]
 by-core.workspace = true
 by-dmx.workspace = true
+by-library.workspace = true
+by-gdtf.workspace = true
+by-render.workspace = true
+bevy.workspace = true
+bevy_egui.workspace = true
+tracing.workspace = true
+glam.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 by-artnet.workspace = true
 by-sacn.workspace = true
-by-gdtf.workspace = true
-by-fixture.workspace = true
-by-library.workspace = true
-by-render.workspace = true
-anyhow.workspace = true
-tracing.workspace = true
-tracing-subscriber.workspace = true
+serde_json.workspace = true
+tungstenite.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { workspace = true, features = ["js"] }
+wasm-bindgen.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = ["WebSocket", "MessageEvent", "BinaryType", "Window", "Location", "ErrorEvent", "CloseEvent"] }
 
 [[bin]]
 name = "beamyard"
