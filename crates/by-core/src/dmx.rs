@@ -66,9 +66,11 @@ impl DmxAddress {
     }
 }
 
+/// User-facing notation `U.CCC` with a **1-based** universe, as consoles show it:
+/// `UniverseId(0)`, channel 1 is printed as `1.001`.
 impl fmt::Display for DmxAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{:03}", self.universe.0, self.channel)
+        write!(f, "{}.{:03}", self.universe.0 as u32 + 1, self.channel)
     }
 }
 
@@ -88,5 +90,6 @@ mod tests {
         assert!(DmxAddress::new(0, 0).is_err());
         assert!(DmxAddress::new(0, 513).is_err());
         assert_eq!(DmxAddress::new(1, 512).unwrap().slot(), 511);
+        assert_eq!(DmxAddress::new(0, 1).unwrap().to_string(), "1.001");
     }
 }

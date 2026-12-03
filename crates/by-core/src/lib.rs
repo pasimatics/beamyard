@@ -6,7 +6,9 @@
 //! - DMX universes are 0-based (Art-Net 15-bit port address), channels 1..=512
 
 pub mod command;
+pub mod control;
 pub mod dmx;
+pub mod project;
 pub mod scene;
 
 pub use command::{CommandError, History, SceneCommand};
