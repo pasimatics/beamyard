@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<GDTF DataVersion="1.1">
+  <FixtureType Name="Generic LED Par" ShortName="GenPar" LongName="Generic LED Par RGBW" Manufacturer="Generic" Description="Built-in generic RGBW LED par with fixed 25 degree beam." FixtureTypeID="8a6e4f1c-3b2d-4c5e-9f10-2a3b4c5d6e03" Thumbnail="" RefFT="" CanHaveChildren="Yes">
+    <AttributeDefinitions>
+      <ActivationGroups>
+        <ActivationGroup Name="PanTilt"/>
+        <ActivationGroup Name="ColorRGB"/>
+        <ActivationGroup Name="Gobo1"/>
+        <ActivationGroup Name="Gobo1Pos"/>
+        <ActivationGroup Name="Prism"/>
+      </ActivationGroups>
+      <FeatureGroups>
+        <FeatureGroup Name="Dimmer" Pretty="Dimmer">
+          <Feature Name="Dimmer"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Position" Pretty="Position">
+          <Feature Name="PanTilt"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Gobo" Pretty="Gobo">
+          <Feature Name="Gobo"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Color" Pretty="Color">
+          <Feature Name="Color"/>
+          <Feature Name="RGB"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Beam" Pretty="Beam">
+          <Feature Name="Beam"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Focus" Pretty="Focus">
+          <Feature Name="Focus"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Control" Pretty="Control">
+          <Feature Name="Control"/>
+        </FeatureGroup>
+      </FeatureGroups>
+      <Attributes>
+        <Attribute Name="Dimmer" Pretty="Dim" Feature="Dimmer.Dimmer" PhysicalUnit="LuminousIntensity"/>
+        <Attribute Name="ColorAdd_R" Pretty="R" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.640000,0.330000,21.260000"/>
+        <Attribute Name="ColorAdd_G" Pretty="G" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.300000,0.600000,71.520000"/>
+        <Attribute Name="ColorAdd_B" Pretty="B" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.150000,0.060000,7.220000"/>
+        <Attribute Name="ColorAdd_W" Pretty="W" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.312700,0.329000,100.000000"/>
+      </Attributes>
+    </AttributeDefinitions>
+
+    <Wheels/>
+    <PhysicalDescriptions>
+      <Emitters>
+        <Emitter Name="Red" Color="0.700000,0.299000,20.000000" DominantWaveLength="625"/>
+        <Emitter Name="Green" Color="0.170000,0.700000,60.000000" DominantWaveLength="525"/>
+        <Emitter Name="Blue" Color="0.135000,0.040000,8.000000" DominantWaveLength="460"/>
+        <Emitter Name="White" Color="0.312700,0.329000,100.000000"/>
+      </Emitters>
+      <Filters/>
+      <ColorSpace Mode="sRGB"/>
+      <DMXProfiles/>
+      <CRIs/>
+      <Properties>
+        <OperatingTemperature Low="0" High="40"/>
+        <Weight Value="3"/>
+        <LegHeight Value="0"/>
+      </Properties>
+    </PhysicalDescriptions>
+    <Models>
+      <Model Name="Body" Length="0.22" Width="0.22" Height="0.2" PrimitiveType="Cylinder" File=""/>
+      <Model Name="Beam" Length="0.16" Width="0.16" Height="0.01" PrimitiveType="Cylinder" File=""/>
+    </Models>
+    <Geometries>
+      <Geometry Name="Body" Model="Body" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}">
+        <Beam Name="Beam" Model="Beam" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.1}{0,0,0,1}" LampType="LED" PowerConsumption="150" LuminousFlux="4000" ColorTemperature="6500" BeamAngle="25" FieldAngle="35" ThrowRatio="1" RectangleRatio="1.7777" BeamRadius="0.08" BeamType="Wash" ColorRenderingIndex="85"/>
+      </Geometry>
+    </Geometries>
+    <DMXModes>
+      <DMXMode Name="5ch" Description="Dimmer + RGBW" Geometry="Body">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1" InitialFunction="Beam_Dimmer.Dimmer.Dimmer" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Dimmer" Snap="No" Master="Grand" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Dimmer" Attribute="Dimmer" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="2" InitialFunction="Beam_ColorAdd_R.ColorAdd_R.Red" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorAdd_R" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Red" Attribute="ColorAdd_R" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" Emitter="Red"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="3" InitialFunction="Beam_ColorAdd_G.ColorAdd_G.Green" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorAdd_G" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Green" Attribute="ColorAdd_G" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" Emitter="Green"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="4" InitialFunction="Beam_ColorAdd_B.ColorAdd_B.Blue" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorAdd_B" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Blue" Attribute="ColorAdd_B" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" Emitter="Blue"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="5" InitialFunction="Beam_ColorAdd_W.ColorAdd_W.White" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorAdd_W" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="White" Attribute="ColorAdd_W" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" Emitter="White"/>
+            </LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+        <Relations/>
+        <FTMacros/>
+      </DMXMode>
+      <DMXMode Name="4ch" Description="RGBW, virtual dimmer" Geometry="Body">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="" InitialFunction="Beam_Dimmer.Dimmer.Dimmer" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Dimmer" Snap="No" Master="Grand" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Dimmer" Attribute="Dimmer" OriginalAttribute="" DMXFrom="0/1" Default="255/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="1" InitialFunction="Beam_ColorAdd_R.ColorAdd_R.Red" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorAdd_R" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Red" Attribute="ColorAdd_R" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" Emitter="Red"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="2" InitialFunction="Beam_ColorAdd_G.ColorAdd_G.Green" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorAdd_G" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Green" Attribute="ColorAdd_G" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" Emitter="Green"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="3" InitialFunction="Beam_ColorAdd_B.ColorAdd_B.Blue" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorAdd_B" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Blue" Attribute="ColorAdd_B" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" Emitter="Blue"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="4" InitialFunction="Beam_ColorAdd_W.ColorAdd_W.White" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorAdd_W" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="White" Attribute="ColorAdd_W" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" Emitter="White"/>
+            </LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+        <Relations/>
+        <FTMacros/>
+      </DMXMode>
+    </DMXModes>
+    <Revisions>
+      <Revision Text="Beamyard built-in generic fixture" Date="2026-12-03T00:00:00" UserID="0" ModifiedBy="Beamyard"/>
+    </Revisions>
+    <FTPresets/>
+    <Protocols/>
+  </FixtureType>
+</GDTF>

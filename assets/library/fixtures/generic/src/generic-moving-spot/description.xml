@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<GDTF DataVersion="1.1">
+  <FixtureType Name="Generic Moving Spot" ShortName="GenSpot" LongName="Generic LED Moving Spot" Manufacturer="Generic" Description="Built-in generic moving head spot: 16-bit pan 540 / tilt 270, CMY, color wheel, rotating gobo wheel, 3-facet prism, zoom 10-40 degrees, focus, frost." FixtureTypeID="8a6e4f1c-3b2d-4c5e-9f10-2a3b4c5d6e01" Thumbnail="" RefFT="" CanHaveChildren="Yes">
+    <AttributeDefinitions>
+      <ActivationGroups>
+        <ActivationGroup Name="PanTilt"/>
+        <ActivationGroup Name="ColorRGB"/>
+        <ActivationGroup Name="Gobo1"/>
+        <ActivationGroup Name="Gobo1Pos"/>
+        <ActivationGroup Name="Prism"/>
+      </ActivationGroups>
+      <FeatureGroups>
+        <FeatureGroup Name="Dimmer" Pretty="Dimmer">
+          <Feature Name="Dimmer"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Position" Pretty="Position">
+          <Feature Name="PanTilt"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Gobo" Pretty="Gobo">
+          <Feature Name="Gobo"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Color" Pretty="Color">
+          <Feature Name="Color"/>
+          <Feature Name="RGB"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Beam" Pretty="Beam">
+          <Feature Name="Beam"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Focus" Pretty="Focus">
+          <Feature Name="Focus"/>
+        </FeatureGroup>
+        <FeatureGroup Name="Control" Pretty="Control">
+          <Feature Name="Control"/>
+        </FeatureGroup>
+      </FeatureGroups>
+      <Attributes>
+        <Attribute Name="Dimmer" Pretty="Dim" Feature="Dimmer.Dimmer" PhysicalUnit="LuminousIntensity"/>
+        <Attribute Name="Pan" Pretty="P" ActivationGroup="PanTilt" Feature="Position.PanTilt" PhysicalUnit="Angle"/>
+        <Attribute Name="Tilt" Pretty="T" ActivationGroup="PanTilt" Feature="Position.PanTilt" PhysicalUnit="Angle"/>
+        <Attribute Name="Shutter1" Pretty="Sh1" Feature="Beam.Beam" PhysicalUnit="None"/>
+        <Attribute Name="Shutter1Strobe" Pretty="Strobe1" MainAttribute="Shutter1" Feature="Beam.Beam" PhysicalUnit="Frequency"/>
+        <Attribute Name="ColorSub_C" Pretty="C" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.225000,0.329000,78.740000"/>
+        <Attribute Name="ColorSub_M" Pretty="M" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.320000,0.154000,28.480000"/>
+        <Attribute Name="ColorSub_Y" Pretty="Y" ActivationGroup="ColorRGB" Feature="Color.RGB" PhysicalUnit="ColorComponent" Color="0.419300,0.505300,92.780000"/>
+        <Attribute Name="Color1" Pretty="C1" Feature="Color.Color" PhysicalUnit="None"/>
+        <Attribute Name="Color1WheelSpin" Pretty="C1 Spin" MainAttribute="Color1" Feature="Color.Color" PhysicalUnit="AngularSpeed"/>
+        <Attribute Name="CTO" Pretty="CTO" Feature="Color.Color" PhysicalUnit="Temperature"/>
+        <Attribute Name="Gobo1" Pretty="G1" ActivationGroup="Gobo1" Feature="Gobo.Gobo" PhysicalUnit="None"/>
+        <Attribute Name="Gobo1WheelSpin" Pretty="G1 Spin" MainAttribute="Gobo1" ActivationGroup="Gobo1" Feature="Gobo.Gobo" PhysicalUnit="AngularSpeed"/>
+        <Attribute Name="Gobo1Pos" Pretty="G1 &lt;&gt;" MainAttribute="Gobo1" ActivationGroup="Gobo1Pos" Feature="Gobo.Gobo" PhysicalUnit="Angle"/>
+        <Attribute Name="Gobo1PosRotate" Pretty="G1 Rotate" MainAttribute="Gobo1Pos" ActivationGroup="Gobo1Pos" Feature="Gobo.Gobo" PhysicalUnit="AngularSpeed"/>
+        <Attribute Name="Prism1" Pretty="Prism1" ActivationGroup="Prism" Feature="Beam.Beam" PhysicalUnit="None"/>
+        <Attribute Name="Zoom" Pretty="Zoom" Feature="Focus.Focus" PhysicalUnit="Angle"/>
+        <Attribute Name="Focus1" Pretty="Focus1" Feature="Focus.Focus" PhysicalUnit="None"/>
+        <Attribute Name="Frost1" Pretty="Frost1" Feature="Beam.Beam" PhysicalUnit="None"/>
+      </Attributes>
+    </AttributeDefinitions>
+
+    <Wheels>
+      <Wheel Name="Color1">
+        <Slot Name="Open" Color="0.312700,0.329000,100.000000"/>
+        <Slot Name="Red" Color="0.640000,0.330000,21.260000"/>
+        <Slot Name="Orange" Color="0.570000,0.420000,50.000000"/>
+        <Slot Name="Yellow" Color="0.419300,0.505300,92.780000"/>
+        <Slot Name="Green" Color="0.300000,0.600000,71.520000"/>
+        <Slot Name="Cyan" Color="0.225000,0.329000,78.740000"/>
+        <Slot Name="Blue" Color="0.150000,0.060000,7.220000"/>
+        <Slot Name="Magenta" Color="0.320000,0.154000,28.480000"/>
+      </Wheel>
+      <Wheel Name="Gobo1">
+        <Slot Name="Open" Color="0.312700,0.329000,100.000000"/>
+        <Slot Name="Dots" Color="0.312700,0.329000,100.000000" MediaFileName="gobo_dots"/>
+        <Slot Name="Star" Color="0.312700,0.329000,100.000000" MediaFileName="gobo_star"/>
+        <Slot Name="Bars" Color="0.312700,0.329000,100.000000" MediaFileName="gobo_bars"/>
+        <Slot Name="Ring" Color="0.312700,0.329000,100.000000" MediaFileName="gobo_ring"/>
+        <Slot Name="Triangle" Color="0.312700,0.329000,100.000000" MediaFileName="gobo_triangle"/>
+        <Slot Name="Breakup" Color="0.312700,0.329000,100.000000" MediaFileName="gobo_breakup"/>
+        <Slot Name="Cross" Color="0.312700,0.329000,100.000000" MediaFileName="gobo_cross"/>
+      </Wheel>
+      <Wheel Name="Prism1">
+        <Slot Name="Open" Color="0.312700,0.329000,100.000000"/>
+        <Slot Name="3-Facet" Color="0.312700,0.329000,100.000000">
+          <Facet Color="0.312700,0.329000,100.000000" Rotation="{1,0,0.1000}{0,1,0.0000}{0,0,1}"/>
+          <Facet Color="0.312700,0.329000,100.000000" Rotation="{1,0,-0.0500}{0,1,0.0866}{0,0,1}"/>
+          <Facet Color="0.312700,0.329000,100.000000" Rotation="{1,0,-0.0500}{0,1,-0.0866}{0,0,1}"/>
+        </Slot>
+      </Wheel>
+    </Wheels>
+    <PhysicalDescriptions>
+      <Emitters/>
+      <Filters/>
+      <ColorSpace Mode="sRGB"/>
+      <DMXProfiles/>
+      <CRIs/>
+      <Properties>
+        <OperatingTemperature Low="0" High="40"/>
+        <Weight Value="22"/>
+        <LegHeight Value="0"/>
+      </Properties>
+    </PhysicalDescriptions>
+    <Models>
+      <Model Name="Base" Length="0.45" Width="0.35" Height="0.18" PrimitiveType="Base" File=""/>
+      <Model Name="Yoke" Length="0.4" Width="0.14" Height="0.42" PrimitiveType="Yoke" File=""/>
+      <Model Name="Head" Length="0.3" Width="0.3" Height="0.42" PrimitiveType="Head" File=""/>
+      <Model Name="Beam" Length="0.12" Width="0.12" Height="0.01" PrimitiveType="Cylinder" File=""/>
+    </Models>
+    <Geometries>
+      <Geometry Name="Base" Model="Base" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}">
+        <Axis Name="Yoke" Model="Yoke" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.12}{0,0,0,1}">
+          <Axis Name="Head" Model="Head" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.32}{0,0,0,1}">
+            <Beam Name="Beam" Model="Beam" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.2}{0,0,0,1}" LampType="LED" PowerConsumption="450" LuminousFlux="20000" ColorTemperature="6500" BeamAngle="25" FieldAngle="30" ThrowRatio="1" RectangleRatio="1.7777" BeamRadius="0.06" BeamType="Spot" ColorRenderingIndex="80"/>
+          </Axis>
+        </Axis>
+      </Geometry>
+    </Geometries>
+    <DMXModes>
+      <DMXMode Name="Standard" Description="18 channels, 16-bit pan/tilt/dimmer" Geometry="Base">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1,2" InitialFunction="Yoke_Pan.Pan.Pan" Highlight="None" Geometry="Yoke">
+            <LogicalChannel Attribute="Pan" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Pan" Attribute="Pan" OriginalAttribute="" DMXFrom="0/2" Default="32768/2" PhysicalFrom="-270" PhysicalTo="270" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="3,4" InitialFunction="Head_Tilt.Tilt.Tilt" Highlight="None" Geometry="Head">
+            <LogicalChannel Attribute="Tilt" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Tilt" Attribute="Tilt" OriginalAttribute="" DMXFrom="0/2" Default="32768/2" PhysicalFrom="-135" PhysicalTo="135" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="5,6" InitialFunction="Beam_Dimmer.Dimmer.Dimmer" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Dimmer" Snap="No" Master="Grand" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Dimmer" Attribute="Dimmer" OriginalAttribute="" DMXFrom="0/2" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="7" InitialFunction="Beam_Shutter1.Shutter1.Open" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Shutter1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Closed" Attribute="Shutter1" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="0" RealFade="0" RealAcceleration="0">
+                <ChannelSet Name="Closed" DMXFrom="0/1"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Open" Attribute="Shutter1" OriginalAttribute="" DMXFrom="32/1" Default="32/1" PhysicalFrom="1" PhysicalTo="1" RealFade="0" RealAcceleration="0">
+                <ChannelSet Name="Open" DMXFrom="32/1"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" OriginalAttribute="" DMXFrom="64/1" Default="64/1" PhysicalFrom="1" PhysicalTo="20" RealFade="0" RealAcceleration="0"/>
+              <ChannelFunction Name="Open 2" Attribute="Shutter1" OriginalAttribute="" DMXFrom="128/1" Default="128/1" PhysicalFrom="1" PhysicalTo="1" RealFade="0" RealAcceleration="0">
+                <ChannelSet Name="Open" DMXFrom="128/1"/>
+              </ChannelFunction>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="8" InitialFunction="Beam_ColorSub_C.ColorSub_C.Cyan" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorSub_C" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Cyan" Attribute="ColorSub_C" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="9" InitialFunction="Beam_ColorSub_M.ColorSub_M.Magenta" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorSub_M" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Magenta" Attribute="ColorSub_M" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="10" InitialFunction="Beam_ColorSub_Y.ColorSub_Y.Yellow" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="ColorSub_Y" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Yellow" Attribute="ColorSub_Y" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="11" InitialFunction="Beam_Color1.Color1.Color Wheel" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Color1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Color Wheel" Attribute="Color1" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="0" RealFade="0" RealAcceleration="0" Wheel="Color1">
+                <ChannelSet Name="Open" DMXFrom="0/1" WheelSlotIndex="1"/>
+                <ChannelSet Name="Red" DMXFrom="16/1" WheelSlotIndex="2"/>
+                <ChannelSet Name="Orange" DMXFrom="32/1" WheelSlotIndex="3"/>
+                <ChannelSet Name="Yellow" DMXFrom="48/1" WheelSlotIndex="4"/>
+                <ChannelSet Name="Green" DMXFrom="64/1" WheelSlotIndex="5"/>
+                <ChannelSet Name="Cyan" DMXFrom="80/1" WheelSlotIndex="6"/>
+                <ChannelSet Name="Blue" DMXFrom="96/1" WheelSlotIndex="7"/>
+                <ChannelSet Name="Magenta" DMXFrom="112/1" WheelSlotIndex="8"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Color Wheel Spin" Attribute="Color1WheelSpin" OriginalAttribute="" DMXFrom="128/1" Default="128/1" PhysicalFrom="-360" PhysicalTo="360" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="12" InitialFunction="Beam_CTO.CTO.CTO" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="CTO" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="CTO" Attribute="CTO" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="6500" PhysicalTo="3200" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="13" InitialFunction="Beam_Gobo1.Gobo1.Gobo Wheel" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Gobo1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Gobo Wheel" Attribute="Gobo1" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="0" RealFade="0" RealAcceleration="0" Wheel="Gobo1">
+                <ChannelSet Name="Open" DMXFrom="0/1" WheelSlotIndex="1"/>
+                <ChannelSet Name="Dots" DMXFrom="16/1" WheelSlotIndex="2"/>
+                <ChannelSet Name="Star" DMXFrom="32/1" WheelSlotIndex="3"/>
+                <ChannelSet Name="Bars" DMXFrom="48/1" WheelSlotIndex="4"/>
+                <ChannelSet Name="Ring" DMXFrom="64/1" WheelSlotIndex="5"/>
+                <ChannelSet Name="Triangle" DMXFrom="80/1" WheelSlotIndex="6"/>
+                <ChannelSet Name="Breakup" DMXFrom="96/1" WheelSlotIndex="7"/>
+                <ChannelSet Name="Cross" DMXFrom="112/1" WheelSlotIndex="8"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Gobo Wheel Spin" Attribute="Gobo1WheelSpin" OriginalAttribute="" DMXFrom="128/1" Default="128/1" PhysicalFrom="-360" PhysicalTo="360" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="14" InitialFunction="Beam_Gobo1Pos.Gobo1Pos.Gobo Index" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Gobo1Pos" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Gobo Index" Attribute="Gobo1Pos" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="360" RealFade="0" RealAcceleration="0"/>
+              <ChannelFunction Name="Gobo Rotate" Attribute="Gobo1PosRotate" OriginalAttribute="" DMXFrom="128/1" Default="128/1" PhysicalFrom="-180" PhysicalTo="180" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="15" InitialFunction="Beam_Prism1.Prism1.Prism" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Prism1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Prism" Attribute="Prism1" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="0" RealFade="0" RealAcceleration="0" Wheel="Prism1">
+                <ChannelSet Name="Open" DMXFrom="0/1" WheelSlotIndex="1"/>
+                <ChannelSet Name="3-Facet" DMXFrom="128/1" WheelSlotIndex="2"/>
+              </ChannelFunction>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="16" InitialFunction="Beam_Zoom.Zoom.Zoom" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Zoom" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Zoom" Attribute="Zoom" OriginalAttribute="" DMXFrom="0/1" Default="128/1" PhysicalFrom="10" PhysicalTo="40" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="17" InitialFunction="Beam_Focus1.Focus1.Focus" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Focus1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Focus" Attribute="Focus1" OriginalAttribute="" DMXFrom="0/1" Default="128/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="18" InitialFunction="Beam_Frost1.Frost1.Frost" Highlight="None" Geometry="Beam">
+            <LogicalChannel Attribute="Frost1" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Frost" Attribute="Frost1" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+        <Relations/>
+        <FTMacros/>
+      </DMXMode>
+    </DMXModes>
+    <Revisions>
+      <Revision Text="Beamyard built-in generic fixture" Date="2026-12-03T00:00:00" UserID="0" ModifiedBy="Beamyard"/>
+    </Revisions>
+    <FTPresets/>
+    <Protocols/>
+  </FixtureType>
+</GDTF>
