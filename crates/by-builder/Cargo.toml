@@ -1,0 +1,14 @@
+[package]
+name = "by-builder"
+description = "High-level stage building operations (truss spans, stages, fixture hanging, auto-patch) producing scene commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+by-core.workspace = true
+by-library.workspace = true
+glam.workspace = true
+serde.workspace = true
+thiserror.workspace = true
