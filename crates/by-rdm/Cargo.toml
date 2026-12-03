@@ -1,0 +1,11 @@
+[package]
+name = "by-rdm"
+description = "RDM (ANSI E1.20) message codec and virtual responders for patched fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+by-core.workspace = true
+thiserror.workspace = true

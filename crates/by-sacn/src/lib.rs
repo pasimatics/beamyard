@@ -19,6 +19,6 @@ pub use packet::{
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use net::{
-    DiscoveredSource, ReceiverConfig, ReceiverStats, SacnReceiver, SacnSender, multicast_addr,
-    multicast_addr_for,
+    DiscoveredSource, ReceiverConfig, ReceiverStats, START_CODE_DMX, START_CODE_PER_SLOT_PRIORITY,
+    SacnReceiver, SacnSender, multicast_addr, multicast_addr_for,
 };

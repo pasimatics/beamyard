@@ -376,7 +376,11 @@ impl TrussSpec {
                 let sb = s0 + (s1 - s0) * (p + 1) as f32 / panels as f32;
                 let (fa, fb) = (path.at(sa), path.at(sb));
                 for (k, &(i, j)) in faces.iter().enumerate() {
-                    let (from, to) = if (p + k) % 2 == 0 { (i, j) } else { (j, i) };
+                    let (from, to) = if (p + k).is_multiple_of(2) {
+                        (i, j)
+                    } else {
+                        (j, i)
+                    };
                     g.add(
                         mat,
                         &tube(fa.point(offsets[from]), fb.point(offsets[to]), rb, small),

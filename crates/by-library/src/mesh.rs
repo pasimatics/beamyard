@@ -91,7 +91,7 @@ impl MeshData {
         self.uvs.extend_from_slice(&other.uvs);
         let flip = transform.matrix3.determinant() < 0.0;
         self.indices.reserve(other.indices.len());
-        for tri in other.indices.chunks_exact(3) {
+        for tri in other.indices.as_chunks::<3>().0 {
             if flip {
                 self.indices
                     .extend_from_slice(&[base + tri[0], base + tri[2], base + tri[1]]);
@@ -145,7 +145,7 @@ impl MeshData {
                 uvs: self.uvs.len(),
             });
         }
-        if self.indices.len() % 3 != 0 {
+        if !self.indices.len().is_multiple_of(3) {
             return Err(MeshError::IndexCount(self.indices.len()));
         }
         if let Some(&index) = self.indices.iter().find(|&&i| i as usize >= n) {
@@ -179,7 +179,7 @@ impl MeshData {
         for t in &self.uvs {
             let _ = writeln!(s, "vt {} {}", t[0], t[1]);
         }
-        for tri in self.indices.chunks_exact(3) {
+        for tri in self.indices.as_chunks::<3>().0 {
             let (a, b, c) = (tri[0] + 1, tri[1] + 1, tri[2] + 1);
             let _ = writeln!(s, "f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}");
         }

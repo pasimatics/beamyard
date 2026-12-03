@@ -314,8 +314,10 @@ impl<'a> SacnPacket<'a> {
                             return Err(SacnError::BadDmp);
                         }
                         let universes = b[120..]
-                            .chunks_exact(2)
-                            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|c| u16::from_be_bytes(*c))
                             .collect();
                         Ok(Self::Discovery(DiscoveryPacket {
                             cid,

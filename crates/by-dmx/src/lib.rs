@@ -11,6 +11,12 @@
 //! - if several sources share that priority, slots are merged **HTP**
 //!   (highest takes precedence) per slot.
 //!
+//! Sources may additionally carry **per-slot priorities** (sACN start code
+//! 0xDD, see [`DmxStore::set_slot_priorities`]). Then the rules above are
+//! applied per slot, using the slot priority instead of the source
+//! priority; a slot priority of 0 means "this source does not drive this
+//! slot". Slots no source drives output 0.
+//!
 //! # Time
 //! wasm has no `Instant`, so time is passed in explicitly as a [`Duration`]
 //! on a monotonic clock chosen by the caller ([`DmxStore::submit_at`],
@@ -81,6 +87,8 @@ pub struct SourceInfo {
     pub last_seen: Duration,
     /// Number of frames received from this source.
     pub packet_count: u64,
+    /// The source currently sends per-slot priorities.
+    pub slot_priorities: bool,
 }
 
 /// Statistics of one universe.
@@ -102,6 +110,24 @@ struct SourceEntry {
     last_seen: Duration,
     packet_count: u64,
     data: [u8; UNIVERSE_SIZE],
+    /// `false` while only per-slot priorities were received.
+    has_data: bool,
+    /// Per-slot priorities and when they were last received.
+    slot_priority: Option<(Box<[u8; UNIVERSE_SIZE]>, Duration)>,
+}
+
+impl SourceEntry {
+    fn new(id: SourceId, priority: u8, now: Duration) -> Self {
+        Self {
+            id,
+            priority,
+            last_seen: now,
+            packet_count: 0,
+            data: [0; UNIVERSE_SIZE],
+            has_data: false,
+            slot_priority: None,
+        }
+    }
 }
 
 struct UniverseState {
@@ -125,13 +151,30 @@ impl UniverseState {
 
     /// Recompute the merged output. Returns `true` if it changed.
     fn remerge(&mut self) -> bool {
-        let Some(max_prio) = self.sources.iter().map(|s| s.priority).max() else {
+        let Some(max_prio) = self
+            .sources
+            .iter()
+            .filter(|s| s.has_data)
+            .map(|s| s.priority)
+            .max()
+        else {
             // No sources left: hold last look.
             return false;
         };
+        if self
+            .sources
+            .iter()
+            .any(|s| s.has_data && s.slot_priority.is_some())
+        {
+            return self.remerge_per_slot();
+        }
         let mut out = [0u8; UNIVERSE_SIZE];
         let mut first = true;
-        for s in self.sources.iter().filter(|s| s.priority == max_prio) {
+        for s in self
+            .sources
+            .iter()
+            .filter(|s| s.has_data && s.priority == max_prio)
+        {
             if first {
                 out = s.data;
                 first = false;
@@ -140,6 +183,33 @@ impl UniverseState {
                     *o = (*o).max(*v);
                 }
             }
+        }
+        if out != self.output {
+            self.output = out;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Per-slot merge when at least one source sends slot priorities.
+    fn remerge_per_slot(&mut self) -> bool {
+        let mut out = [0u8; UNIVERSE_SIZE];
+        for (i, o) in out.iter_mut().enumerate() {
+            let mut best: Option<(u8, u8)> = None; // (priority, value)
+            for s in self.sources.iter().filter(|s| s.has_data) {
+                let p = match &s.slot_priority {
+                    Some((sp, _)) if sp[i] == 0 => continue,
+                    Some((sp, _)) => sp[i],
+                    None => s.priority,
+                };
+                let v = s.data[i];
+                best = match best {
+                    Some((bp, bv)) if bp > p || (bp == p && bv >= v) => Some((bp, bv)),
+                    _ => Some((p, v)),
+                };
+            }
+            *o = best.map_or(0, |(_, v)| v);
         }
         if out != self.output {
             self.output = out;
@@ -255,16 +325,11 @@ impl DmxStore {
         let entry = match state.sources.iter().position(|s| s.id == source) {
             Some(i) => &mut state.sources[i],
             None => {
-                state.sources.push(SourceEntry {
-                    id: source,
-                    priority,
-                    last_seen: now,
-                    packet_count: 0,
-                    data: [0; UNIVERSE_SIZE],
-                });
+                state.sources.push(SourceEntry::new(source, priority, now));
                 state.sources.last_mut().expect("just pushed")
             }
         };
+        entry.has_data = true;
         entry.priority = priority;
         entry.last_seen = entry.last_seen.max(now);
         entry.packet_count += 1;
@@ -276,6 +341,66 @@ impl DmxStore {
             state.changed_at = next_gen;
             inner.bump();
         }
+    }
+
+    /// Set (or with `None` clear) the per-slot priorities of a source
+    /// (sACN start code 0xDD), stamped with `now` (store clock). Values are
+    /// clamped to 200; missing slots are 0 ("not driven by this source").
+    /// Per-slot priorities expire like sources: when none arrive for the
+    /// source timeout, the source falls back to its universe priority.
+    ///
+    /// If the source has not sent data yet, the priorities are kept until
+    /// it does (the source does not take part in the merge before).
+    pub fn set_slot_priorities_at(
+        &self,
+        source: SourceId,
+        universe: UniverseId,
+        priorities: Option<&[u8]>,
+        now: Duration,
+    ) {
+        let mut inner = self.lock();
+        inner.clock = inner.clock.max(now);
+        let next_gen = inner.generation + 1;
+        let state = inner
+            .universes
+            .entry(universe)
+            .or_insert_with(UniverseState::new);
+        let entry = match state.sources.iter().position(|s| s.id == source) {
+            Some(i) => &mut state.sources[i],
+            None if priorities.is_none() => return,
+            None => {
+                state
+                    .sources
+                    .push(SourceEntry::new(source, DEFAULT_PRIORITY, now));
+                state.sources.last_mut().expect("just pushed")
+            }
+        };
+        entry.slot_priority = priorities.map(|p| {
+            let mut a = Box::new([0u8; UNIVERSE_SIZE]);
+            for (d, s) in a.iter_mut().zip(p) {
+                *d = (*s).min(200);
+            }
+            (a, now)
+        });
+        if state.remerge() {
+            state.changed_at = next_gen;
+            inner.bump();
+        }
+    }
+
+    /// [`set_slot_priorities_at`](Self::set_slot_priorities_at) with the
+    /// current time (see [`submit`](Self::submit)).
+    pub fn set_slot_priorities(
+        &self,
+        source: SourceId,
+        universe: UniverseId,
+        priorities: Option<&[u8]>,
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let now = monotonic_now();
+        #[cfg(target_arch = "wasm32")]
+        let now = self.lock().clock;
+        self.set_slot_priorities_at(source, universe, priorities, now);
     }
 
     /// Remove a source from a universe (e.g. sACN stream terminated).
@@ -312,7 +437,17 @@ impl DmxStore {
                 .sources
                 .retain(|s| now.saturating_sub(s.last_seen) <= timeout);
             let n = before - state.sources.len();
-            if n > 0 {
+            let mut stale_priorities = false;
+            for s in &mut state.sources {
+                if s.slot_priority
+                    .as_ref()
+                    .is_some_and(|(_, t)| now.saturating_sub(*t) > timeout)
+                {
+                    s.slot_priority = None;
+                    stale_priorities = true;
+                }
+            }
+            if n > 0 || stale_priorities {
                 removed += n;
                 if state.remerge() {
                     changed.push(*uid);
@@ -395,6 +530,7 @@ impl DmxStore {
                     priority: e.priority,
                     last_seen: e.last_seen,
                     packet_count: e.packet_count,
+                    slot_priorities: e.slot_priority.is_some(),
                 })
                 .collect(),
         })
@@ -545,5 +681,46 @@ mod tests {
             SourceId::ArtNet("10.0.0.1".parse().unwrap()).to_string(),
             "artnet:10.0.0.1"
         );
+    }
+
+    #[test]
+    fn per_slot_priority() {
+        let s = DmxStore::new();
+        s.submit_at(A, U, &[10, 10, 10], 100, secs(0.0));
+        s.submit_at(B, U, &[50, 50, 50], 100, secs(0.0));
+        assert_eq!(&s.snapshot(U).unwrap()[..3], &[50, 50, 50]);
+        // A: slot 1 at 150 (wins), slot 2 at 100 (HTP with B), slot 3
+        // not driven.
+        s.set_slot_priorities_at(A, U, Some(&[150, 100, 0]), secs(0.1));
+        assert_eq!(&s.snapshot(U).unwrap()[..3], &[10, 50, 50]);
+        assert!(s.stats(U).unwrap().sources[0].slot_priorities);
+        // B: only drives slot 3 (and slot 2 at low priority).
+        s.set_slot_priorities_at(B, U, Some(&[0, 1, 255]), secs(0.1));
+        assert_eq!(&s.snapshot(U).unwrap()[..3], &[10, 10, 50]);
+        // Slot 4: nobody drives it.
+        assert_eq!(s.snapshot(U).unwrap()[3], 0);
+        // Clearing falls back to universe priorities.
+        s.set_slot_priorities_at(A, U, None, secs(0.2));
+        s.set_slot_priorities_at(B, U, None, secs(0.2));
+        assert_eq!(&s.snapshot(U).unwrap()[..3], &[50, 50, 50]);
+    }
+
+    #[test]
+    fn slot_priorities_before_data_and_expiry() {
+        let s = DmxStore::new();
+        // Priorities first: the source does not merge without data.
+        s.set_slot_priorities_at(A, U, Some(&[200]), secs(0.0));
+        s.submit_at(B, U, &[7], 100, secs(0.0));
+        assert_eq!(s.snapshot(U).unwrap()[0], 7);
+        s.submit_at(A, U, &[3], 100, secs(0.1));
+        assert_eq!(s.snapshot(U).unwrap()[0], 3);
+        // Data keeps coming, 0xDD stops -> priorities expire.
+        s.submit_at(A, U, &[3], 100, secs(2.0));
+        s.submit_at(B, U, &[7], 100, secs(2.0));
+        s.submit_at(A, U, &[3], 100, secs(2.8));
+        s.submit_at(B, U, &[7], 100, secs(2.8));
+        s.expire(secs(2.9));
+        assert_eq!(s.snapshot(U).unwrap()[0], 7);
+        assert!(!s.stats(U).unwrap().sources[0].slot_priorities);
     }
 }

@@ -8,10 +8,10 @@ repository.workspace = true
 
 [dependencies]
 by-core.workspace = true
-by-dmx.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+by-dmx.workspace = true
 tracing.workspace = true
 socket2 = { workspace = true, features = ["all"] }
 uuid.workspace = true

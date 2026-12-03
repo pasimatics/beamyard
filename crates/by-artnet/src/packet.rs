@@ -133,6 +133,14 @@ pub struct ArtPoll {
 impl ArtPoll {
     /// Flag: targeted mode enabled.
     pub const FLAG_TARGETED: u8 = 0x20;
+    /// Flag: send ArtPollReply whenever node conditions change.
+    pub const FLAG_REPLY_ON_CHANGE: u8 = 0x02;
+
+    /// Whether the controller asked for unsolicited ArtPollReplies on
+    /// changes.
+    pub fn reply_on_change(&self) -> bool {
+        self.flags & Self::FLAG_REPLY_ON_CHANGE != 0
+    }
 
     pub fn encode(&self) -> Vec<u8> {
         let mut b = Vec::with_capacity(22);
@@ -273,6 +281,12 @@ impl ArtPollReply {
     pub const STATUS2_PORT_ADDRESS_15BIT: u8 = 0x08;
     /// Status2: can switch to sACN output.
     pub const STATUS2_SACN: u8 = 0x10;
+    /// Status1: device is RDM capable.
+    pub const STATUS1_RDM: u8 = 0x02;
+    /// GoodOutputB bit: RDM is disabled on this port.
+    pub const GOOD_OUTPUT_B_RDM_DISABLED: u8 = 0x80;
+    /// GoodOutputB bit: output style continuous.
+    pub const GOOD_OUTPUT_B_CONTINUOUS: u8 = 0x40;
 
     /// Full output port-addresses of the active ports of this page.
     pub fn output_universes(&self) -> Vec<UniverseId> {
@@ -570,6 +584,54 @@ impl ArtTodRequest {
     }
 }
 
+/// ArtTodControl (OpCode 0x8200).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ArtTodControl {
+    pub net: u8,
+    /// See the `ATC_*` constants.
+    pub command: u8,
+    /// Low byte of the port-address.
+    pub address: u8,
+}
+
+impl ArtTodControl {
+    pub const LEN: usize = 24;
+    /// No action.
+    pub const ATC_NONE: u8 = 0x00;
+    /// Flush the TOD and run full discovery.
+    pub const ATC_FLUSH: u8 = 0x01;
+    /// End incremental discovery.
+    pub const ATC_END: u8 = 0x02;
+    /// Enable incremental discovery.
+    pub const ATC_INC_ON: u8 = 0x03;
+    /// Disable incremental discovery.
+    pub const ATC_INC_OFF: u8 = 0x04;
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(Self::LEN);
+        header(&mut b, OpCode::TodControl, true);
+        b.extend_from_slice(&[0; 9]); // filler1, filler2, spare1-7
+        b.push(self.net);
+        b.push(self.command);
+        b.push(self.address);
+        b
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self, ArtNetError> {
+        check(b, OpCode::TodControl, Self::LEN)?;
+        Ok(Self {
+            net: b[21],
+            command: b[22],
+            address: b[23],
+        })
+    }
+
+    /// Full port-address.
+    pub fn universe(&self) -> UniverseId {
+        UniverseId(((self.net as u16 & 0x7F) << 8) | self.address as u16)
+    }
+}
+
 /// A 48-bit RDM UID.
 pub type RdmUid = [u8; 6];
 
@@ -625,10 +687,7 @@ impl ArtTodData {
             address: b[23],
             uid_total: be16(b, 24),
             block_count: b[26],
-            uids: body
-                .chunks_exact(6)
-                .map(|c| [c[0], c[1], c[2], c[3], c[4], c[5]])
-                .collect(),
+            uids: body.as_chunks::<6>().0.to_vec(),
         })
     }
 
@@ -700,6 +759,7 @@ pub enum ArtNetPacket<'a> {
     Address(Box<ArtAddress>),
     TodRequest(ArtTodRequest),
     TodData(ArtTodData),
+    TodControl(ArtTodControl),
     Rdm(ArtRdm),
 }
 
@@ -717,7 +777,7 @@ impl<'a> ArtNetPacket<'a> {
             OpCode::TodRequest => Self::TodRequest(ArtTodRequest::decode(b)?),
             OpCode::TodData => Self::TodData(ArtTodData::decode(b)?),
             OpCode::Rdm => Self::Rdm(ArtRdm::decode(b)?),
-            OpCode::TodControl => return Err(ArtNetError::UnsupportedOpCode(raw)),
+            OpCode::TodControl => Self::TodControl(ArtTodControl::decode(b)?),
         })
     }
 
@@ -730,6 +790,7 @@ impl<'a> ArtNetPacket<'a> {
             Self::Address(p) => p.encode(),
             Self::TodRequest(p) => p.encode(),
             Self::TodData(p) => p.encode(),
+            Self::TodControl(p) => p.encode(),
             Self::Rdm(p) => p.encode(),
         }
     }
@@ -751,6 +812,8 @@ pub struct NodeInfo {
     pub esta_man: u16,
     pub style: u8,
     pub version_info: u16,
+    /// Advertise RDM support (Status1 bit 1, GoodOutputB RDM enabled).
+    pub rdm: bool,
 }
 
 impl Default for NodeInfo {
@@ -764,18 +827,16 @@ impl Default for NodeInfo {
             esta_man: 0,
             style: ArtPollReply::STYLE_VISUAL,
             version_info: 1,
+            rdm: false,
         }
     }
 }
 
 impl NodeInfo {
-    /// Build the ArtPollReply pages for this node reporting address `ip`.
-    ///
-    /// Ports are grouped into pages of up to 4 sharing the same Net and
-    /// Sub-Net (as required by the ArtPollReply layout); pages are numbered
-    /// via BindIndex starting at 1. A node without ports sends one page with
-    /// zero ports.
-    pub fn poll_replies(&self, ip: Ipv4Addr, node_report: &str) -> Vec<ArtPollReply> {
+    /// Ports grouped into ArtPollReply pages: sorted, deduplicated, up to 4
+    /// ports per page sharing the same Net and Sub-Net. Page `i` has
+    /// BindIndex `i + 1`. Always at least one (possibly empty) page.
+    pub fn pages(&self) -> Vec<Vec<UniverseId>> {
         let mut ports = self.ports.clone();
         ports.sort();
         ports.dedup();
@@ -796,6 +857,71 @@ impl NodeInfo {
         if pages.is_empty() {
             pages.push(Vec::new());
         }
+        pages
+    }
+
+    /// Where a port-address appears in the ArtPollReply pages:
+    /// `(bind_index, port_number)` with BindIndex 1.. and port number 1..=4.
+    pub fn port_of(&self, universe: UniverseId) -> Option<(u8, u8)> {
+        self.pages().iter().enumerate().find_map(|(i, p)| {
+            p.iter()
+                .position(|u| *u == universe)
+                .map(|j| ((i + 1).min(255) as u8, j as u8 + 1))
+        })
+    }
+
+    /// Apply an ArtAddress: short/long name (when non-empty) and
+    /// Net/Sub-Net/output universe programming of the page selected by
+    /// `BindIndex` (0 or 1 = first page). Returns `true` if anything
+    /// changed. Input ports and commands (merge modes, indicators, ...) are
+    /// not modelled.
+    pub fn apply_address(&mut self, a: &ArtAddress) -> bool {
+        let before = self.clone();
+        if !a.short_name.is_empty() {
+            self.short_name = a.short_name.clone();
+        }
+        if !a.long_name.is_empty() {
+            self.long_name = a.long_name.clone();
+        }
+        let pages = self.pages();
+        let page_index = usize::from(a.bind_index.max(1)) - 1;
+        if let Some(page) = pages.get(page_index) {
+            let (old_net, old_sub) = page
+                .first()
+                .map(|u| {
+                    let (n, s, _) = u.artnet_parts();
+                    (n, s)
+                })
+                .unwrap_or((0, 0));
+            let net = a.program_net().unwrap_or(old_net);
+            let sub = a.program_sub_net().unwrap_or(old_sub);
+            let mut new_page = Vec::with_capacity(4);
+            for (i, u) in page.iter().enumerate() {
+                let uni = a.program_sw_out(i).unwrap_or(u.artnet_parts().2);
+                new_page.push(UniverseId::from_artnet(net, sub, uni));
+            }
+            // A port-less page can get its first port programmed.
+            if page.is_empty()
+                && let Some(uni) = a.program_sw_out(0)
+            {
+                new_page.push(UniverseId::from_artnet(net, sub, uni));
+            }
+            if new_page != *page {
+                self.ports.retain(|u| !page.contains(u));
+                self.ports.extend(new_page);
+            }
+        }
+        *self != before
+    }
+
+    /// Build the ArtPollReply pages for this node reporting address `ip`.
+    ///
+    /// Ports are grouped into pages of up to 4 sharing the same Net and
+    /// Sub-Net (as required by the ArtPollReply layout); pages are numbered
+    /// via BindIndex starting at 1. A node without ports sends one page with
+    /// zero ports.
+    pub fn poll_replies(&self, ip: Ipv4Addr, node_report: &str) -> Vec<ArtPollReply> {
+        let pages = self.pages();
         let multi = pages.len() > 1;
         pages
             .iter()
@@ -825,7 +951,12 @@ impl NodeInfo {
                     mac: self.mac,
                     // Status1: indicators normal, port-address programmed by
                     // network.
-                    status1: 0b1110_0000,
+                    status1: 0b1110_0000
+                        | if self.rdm {
+                            ArtPollReply::STATUS1_RDM
+                        } else {
+                            0
+                        },
                     status2: ArtPollReply::STATUS2_PORT_ADDRESS_15BIT,
                     ..Default::default()
                 };
@@ -833,7 +964,12 @@ impl NodeInfo {
                     r.port_types[j] = ArtPollReply::PORT_OUTPUT;
                     r.good_output_a[j] = ArtPollReply::GOOD_OUTPUT_DATA;
                     r.sw_out[j] = u.artnet_parts().2;
-                    r.good_output_b[j] = 0xC0; // RDM disabled, continuous output
+                    r.good_output_b[j] = ArtPollReply::GOOD_OUTPUT_B_CONTINUOUS
+                        | if self.rdm {
+                            0
+                        } else {
+                            ArtPollReply::GOOD_OUTPUT_B_RDM_DISABLED
+                        };
                 }
                 r
             })
@@ -1082,5 +1218,83 @@ mod tests {
         let p = empty.poll_replies(Ipv4Addr::LOCALHOST, "");
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].num_ports, 0);
+    }
+
+    #[test]
+    fn tod_control_roundtrip() {
+        let c = ArtTodControl {
+            net: 2,
+            command: ArtTodControl::ATC_FLUSH,
+            address: 0x13,
+        };
+        let b = c.encode();
+        assert_eq!(b.len(), 24);
+        assert_eq!(
+            ArtNetPacket::decode(&b).unwrap(),
+            ArtNetPacket::TodControl(c)
+        );
+        assert_eq!(c.universe(), UniverseId(0x213));
+    }
+
+    #[test]
+    fn port_location_and_rdm_flags() {
+        let info = NodeInfo {
+            ports: (0..6).map(UniverseId).collect(),
+            rdm: true,
+            ..Default::default()
+        };
+        assert_eq!(info.port_of(UniverseId(0)), Some((1, 1)));
+        assert_eq!(info.port_of(UniverseId(5)), Some((2, 2)));
+        assert_eq!(info.port_of(UniverseId(9)), None);
+        let p = &info.poll_replies(Ipv4Addr::LOCALHOST, "")[0];
+        assert_ne!(p.status1 & ArtPollReply::STATUS1_RDM, 0);
+        assert_eq!(
+            p.good_output_b[0] & ArtPollReply::GOOD_OUTPUT_B_RDM_DISABLED,
+            0
+        );
+    }
+
+    #[test]
+    fn apply_address_programs_node() {
+        let mut info = NodeInfo {
+            ports: vec![UniverseId(0), UniverseId(1), UniverseId(0x20)],
+            ..Default::default()
+        };
+        // No change.
+        assert!(!info.apply_address(&ArtAddress {
+            net_switch: 0x7F,
+            sub_switch: 0x7F,
+            sw_in: [0x7F; 4],
+            sw_out: [0x7F; 4],
+            ..Default::default()
+        }));
+        // Rename + re-program port 2 of page 1 to universe 5 and the
+        // sub-net to 3.
+        assert!(info.apply_address(&ArtAddress {
+            net_switch: 0x7F,
+            bind_index: 1,
+            short_name: "Renamed".into(),
+            long_name: "Renamed node".into(),
+            sw_out: [0x7F, 0x85, 0x7F, 0x7F],
+            sub_switch: 0x83,
+            ..Default::default()
+        }));
+        assert_eq!(info.short_name, "Renamed");
+        assert_eq!(info.long_name, "Renamed node");
+        let mut ports = info.ports.clone();
+        ports.sort();
+        assert_eq!(
+            ports,
+            vec![UniverseId(0x20), UniverseId(0x30), UniverseId(0x35)]
+        );
+        // Page 2 (now the universes of sub-net 3 sort after 0x20).
+        assert!(info.apply_address(&ArtAddress {
+            net_switch: 0x81,
+            bind_index: 1,
+            sw_out: [0x7F; 4],
+            sub_switch: 0x7F,
+            ..Default::default()
+        }));
+        assert!(info.ports.contains(&UniverseId(0x120)));
     }
 }

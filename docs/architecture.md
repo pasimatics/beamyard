@@ -20,9 +20,12 @@ Ein Bühnen- und Licht-Visualizer (vergleichbar mit dem grandMA3-3D-Fenster oder
 | `by-gdtf` | nein | ja | GDTF-/MVR-Parser (aus Bytes, nicht aus Pfaden) |
 | `by-fixture` | nein | ja | DMX-Werte + GDTF-Modus → Attributzustand (Pan, Tilt, Dimmer, Farbe, Zoom …) |
 | `by-library` | nein | ja | Bibliothekskatalog, parametrische Generatoren (Traversen, Podeste) als Mesh-Daten |
+| `by-rdm` | nein | ja | RDM-Codec (E1.20) und virtuelle RDM-Responder für gepatchte Lampen |
+| `by-builder` | nein | ja | Bauaufgaben: Traversenstrecken, Bühnen, Lampen hängen, Auto-Patch, Prüfung, MVR-Import |
 | `by-render` | ja | ja | Bevy-Plugins: Szene darstellen, Strahlen, Haze, Kamera |
 | `by-app` | ja | ja | Editor-Anwendung (nativ + Web) |
 | `by-bridge` | nein | nein | Nativer Dienst: Art-Net/sACN rein, WebSocket raus, liefert den Web-Build aus |
+| `by-mcp` | nein | nein | MCP-Server `beamyard-mcp` zum Bauen von Bühnen per KI-Assistent |
 | `by-cli` | nein | nein | Werkzeuge: DMX-Monitor, Test-Sender, GDTF-Prüfung |
 
 ## Datenfluss

@@ -6,7 +6,7 @@
 //!
 //! Matrices are converted to [`Affine3A`] in meters (MVR stores mm).
 //!
-//! TODO: MVR export (writing `GeneralSceneDescription.xml` + archive).
+//! Export: see [`crate::mvr_write`].
 
 use crate::archive::{read_zip, take_ci};
 use crate::values::{ColorCie, parse_mvr_matrix};

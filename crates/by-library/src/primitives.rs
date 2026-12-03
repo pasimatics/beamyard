@@ -322,7 +322,7 @@ mod tests {
     /// Every triangle's winding normal must agree with its vertex normals.
     pub(crate) fn assert_outward(m: &MeshData) {
         m.validate().unwrap();
-        for tri in m.indices.chunks_exact(3) {
+        for tri in m.indices.as_chunks::<3>().0 {
             let p: Vec<Vec3> = tri
                 .iter()
                 .map(|&i| Vec3::from(m.positions[i as usize]))

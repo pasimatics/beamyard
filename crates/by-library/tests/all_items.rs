@@ -6,7 +6,9 @@ use glam::Vec3;
 /// Each triangle's winding normal must agree with its vertex normals.
 fn inward_triangles(m: &MeshData) -> usize {
     m.indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .filter(|tri| {
             let p: Vec<Vec3> = tri
                 .iter()

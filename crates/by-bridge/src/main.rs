@@ -39,6 +39,13 @@ struct Args {
     /// (sACN universe = N + 1). Repeatable. Default: 0..=15.
     #[arg(long, short)]
     universe: Vec<u16>,
+    /// Ignore ArtSync and E1.31 universe synchronization (apply data
+    /// immediately).
+    #[arg(long)]
+    no_sync: bool,
+    /// Ignore sACN per-slot priorities (start code 0xDD).
+    #[arg(long)]
+    no_slot_priority: bool,
     /// Maximum WebSocket update rate in Hz.
     #[arg(long, default_value_t = by_bridge::DEFAULT_RATE_HZ)]
     rate: f64,
@@ -73,6 +80,7 @@ async fn main() -> anyhow::Result<()> {
                     ports: universes.clone(),
                     ..Default::default()
                 },
+                honor_sync: !args.no_sync,
                 ..Default::default()
             },
             store.clone(),
@@ -87,6 +95,8 @@ async fn main() -> anyhow::Result<()> {
                 port: args.sacn_port,
                 interface: args.interface,
                 universes: universes.clone(),
+                synchronization: !args.no_sync,
+                per_slot_priority: !args.no_slot_priority,
                 ..Default::default()
             },
             store.clone(),

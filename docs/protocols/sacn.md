@@ -12,7 +12,7 @@ universe *n*: `239.255.(n >> 8).(n & 0xFF)`, port 5568.
 | Packet | Root vector | Framing vector | Encode | Decode |
 |---|---|---|---|---|
 | Data | 0x04 | 0x02 | yes | yes |
-| Synchronization | 0x08 | 0x01 | yes | yes (ignored by receiver) |
+| Synchronization | 0x08 | 0x01 | yes | yes |
 | Universe discovery | 0x08 | 0x02 | yes (paged, ≤ 512 universes/page) | yes |
 
 Data packet offsets: root layer 0..38 (preamble 0x0010, ACN id
@@ -37,18 +37,33 @@ vectors, DMP type/increment, property count (1..=513), universe range.
 - Stream terminated (options bit 6) → `DmxStore::remove_source`, which
   re-merges the remaining sources (or holds last look if none).
 - Preview packets (bit 7) are ignored unless `accept_preview`.
-- Start code ≠ 0 ignored (no per-address priority 0xDD yet).
 - Priority (0..=200, clamped) is passed to the store: highest priority
   wins, equal priority → HTP. Source timeout 2.5 s via `DmxStore::expire`.
+- Per-slot priority (`per_slot_priority`, default on): packets with start
+  code 0xDD are passed to `DmxStore::set_slot_priorities` (values clamped
+  to 200, missing slots = 0). The store then merges per slot: highest slot
+  priority wins (sources without 0xDD use their universe priority), ties
+  HTP, slot priority 0 = slot not driven by that source, undriven slots
+  output 0. Slot priorities expire after 2.5 s without 0xDD (fallback to
+  the universe priority) and are removed with the source (termination /
+  timeout). Other start codes are ignored.
+- Universe synchronization (`synchronization`, default on): a data packet
+  with sync address *A* ≠ 0 is held (latest frame per source/universe)
+  while sync packets for *A* arrived within the last 2.5 s, or always when
+  the source sets Force_Synchronization (options bit 5); a sync packet for
+  *A* releases all held frames for *A* into the store at once. Before the
+  first sync (or after losing sync without Force_Synchronization) data is
+  applied immediately. The multicast group of *A* is joined automatically
+  (it then also shows up in `joined()`). Sync packet sequence numbers are
+  not checked.
 
 ## Sender
 `SacnSender` (CID random or given): `send` (multicast or unicast target,
-auto sequence), `terminate` (3 stream-terminated packets), `send_discovery`.
+auto sequence), `send_synchronized` (data with sync address), `send_sync`
+(own sequence per sync address), `send_slot_priorities` (start code 0xDD),
+`terminate` (3 stream-terminated packets), `send_discovery`.
 
 ## Missing / TODO
-- Universe synchronization (sync address / sync packets are parsed but data
-  is applied immediately).
-- Per-address priority (start code 0xDD).
 - Sending universe discovery periodically (the receiver side only listens).
 - IPv6 multicast (`ff18::83:00:hi:lo`).
 - E1.31 "sampling period" after a source appears (1.5 s) is not modelled.

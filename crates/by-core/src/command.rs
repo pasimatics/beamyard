@@ -37,6 +37,11 @@ pub enum SceneCommand {
         address: Option<DmxAddress>,
         fid: Option<u32>,
     },
+    /// Switch a fixture to another DMX mode (GDTF mode name / RDM personality).
+    SetFixtureMode {
+        id: ObjectId,
+        mode: String,
+    },
     /// Several commands applied (and undone) as one step.
     Batch {
         label: String,
@@ -140,6 +145,16 @@ impl Scene {
                             address: old_a,
                             fid: old_f,
                         })
+                    }
+                    _ => Err(CommandError::NotAFixture(id)),
+                }
+            }
+            SetFixtureMode { id, mode } => {
+                let o = self.get_mut(id).ok_or(CommandError::NotFound(id))?;
+                match &mut o.kind {
+                    ObjectKind::Fixture { mode: m, .. } => {
+                        let old = std::mem::replace(m, mode);
+                        Ok(SetFixtureMode { id, mode: old })
                     }
                     _ => Err(CommandError::NotAFixture(id)),
                 }
@@ -284,6 +299,27 @@ mod tests {
         assert_eq!(scene.get(cid).unwrap().parent, None);
         scene.apply(inv).unwrap();
         assert_eq!(scene.get(cid).unwrap().parent, Some(pid));
+    }
+
+    #[test]
+    fn set_fixture_mode_and_undo() {
+        let mut scene = Scene::default();
+        let o = obj("spot");
+        let id = o.id;
+        scene.apply(SceneCommand::Add { object: o }).unwrap();
+        let inv = scene
+            .apply(SceneCommand::SetFixtureMode {
+                id,
+                mode: "Basic".into(),
+            })
+            .unwrap();
+        let mode_of = |s: &Scene| match &s.get(id).unwrap().kind {
+            ObjectKind::Fixture { mode, .. } => mode.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(mode_of(&scene), "Basic");
+        scene.apply(inv).unwrap();
+        assert_eq!(mode_of(&scene), "Default");
     }
 
     #[test]

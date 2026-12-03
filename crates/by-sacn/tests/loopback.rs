@@ -193,3 +193,81 @@ fn multicast_join_and_leave() {
     rx.leave(u).unwrap();
     assert!(rx.joined().is_empty());
 }
+
+#[test]
+fn synchronization_holds_data_until_sync() {
+    let (rx, store) = unicast_receiver();
+    let target = Some(rx.local_addr());
+    let mut tx = sender(5);
+    let u = UniverseId(10);
+    // Before any sync packet was seen, synchronized data applies directly.
+    tx.send_synchronized(u, &[1], 100, 999, target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || store
+        .snapshot(u)
+        .is_some_and(|s| s[0] == 1)));
+    // Once syncs arrive, data is held until the next sync.
+    tx.send_sync(999, target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || rx.stats().syncs == 1));
+    tx.send_synchronized(u, &[2], 100, 999, target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || rx.stats().data == 2));
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(store.snapshot(u).unwrap()[0], 1, "held until sync");
+    // A sync for another address does not release it.
+    tx.send_sync(998, target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || rx.stats().syncs == 2));
+    assert_eq!(store.snapshot(u).unwrap()[0], 1);
+    tx.send_sync(999, target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || store
+        .snapshot(u)
+        .is_some_and(|s| s[0] == 2)));
+    // Unsynchronized data is never held.
+    tx.send(u, &[3], 100, target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || store
+        .snapshot(u)
+        .is_some_and(|s| s[0] == 3)));
+}
+
+#[test]
+fn synchronization_can_be_disabled() {
+    let store = DmxStore::new();
+    let rx = SacnReceiver::start(
+        ReceiverConfig {
+            bind_ip: LOCAL,
+            port: 0,
+            discovery: false,
+            synchronization: false,
+            ..Default::default()
+        },
+        store.clone(),
+    )
+    .unwrap();
+    let target = Some(rx.local_addr());
+    let mut tx = sender(6);
+    tx.send_sync(7, target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || rx.stats().syncs == 1));
+    tx.send_synchronized(UniverseId(0), &[9], 100, 7, target)
+        .unwrap();
+    assert!(wait_for(Duration::from_secs(5), || store
+        .snapshot(UniverseId(0))
+        .is_some_and(|s| s[0] == 9)));
+}
+
+#[test]
+fn per_slot_priority_merges_per_slot() {
+    let (rx, store) = unicast_receiver();
+    let target = Some(rx.local_addr());
+    let u = UniverseId(3);
+    let mut a = sender(1);
+    let mut b = sender(2);
+    a.send(u, &[10, 10, 10], 100, target).unwrap();
+    b.send(u, &[50, 50, 50], 100, target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || store
+        .snapshot(u)
+        .is_some_and(|s| s[..3] == [50, 50, 50])));
+    // A takes slot 1 with priority 150, gives up slot 3.
+    a.send_slot_priorities(u, &[150, 100, 0], target).unwrap();
+    assert!(wait_for(Duration::from_secs(5), || store
+        .snapshot(u)
+        .is_some_and(|s| s[..3] == [10, 50, 50])));
+    assert_eq!(rx.stats().slot_priorities, 1);
+}

@@ -1,7 +1,11 @@
-//! Native Art-Net networking: receiver (with ArtPoll replies and ArtSync),
-//! scanner and sender.
+//! Native Art-Net networking: receiver (with ArtPoll replies, ArtSync,
+//! ArtAddress and RDM), scanner and sender.
 
-use crate::packet::{ARTNET_PORT, ArtDmx, ArtNetPacket, ArtPoll, ArtPollReply, ArtSync, NodeInfo};
+use crate::packet::{
+    ARTNET_PORT, ArtAddress, ArtDmx, ArtNetPacket, ArtPoll, ArtPollReply, ArtRdm, ArtSync,
+    ArtTodControl, ArtTodRequest, NodeInfo,
+};
+use crate::rdm::RdmHandler;
 use by_core::UniverseId;
 use by_dmx::{DEFAULT_PRIORITY, DmxStore, SourceId, monotonic_now};
 use socket2::{Domain, Protocol, Socket, Type};
@@ -18,6 +22,9 @@ const RECV_TIMEOUT: Duration = Duration::from_millis(100);
 /// After this long without ArtSync, the receiver falls back to immediate
 /// output (Art-Net 4 spec: 4 seconds).
 const SYNC_TIMEOUT: Duration = Duration::from_secs(4);
+/// Controllers that asked for reply-on-change (ArtPoll flag) are forgotten
+/// when they have not polled for this long.
+const SUBSCRIBER_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Create a UDP socket with SO_REUSEADDR (and SO_REUSEPORT on unix) and
 /// broadcast enabled, bound to `addr`.
@@ -62,6 +69,13 @@ pub struct ReceiverConfig {
     pub priority: u8,
     /// Only accept data for these universes (`None`: accept all).
     pub universe_filter: Option<Vec<UniverseId>>,
+    /// Answer RDM (ArtTodRequest, ArtTodControl, ArtRdm) with these virtual
+    /// responders. `None`: RDM packets are ignored. Setting this also
+    /// advertises RDM in the ArtPollReply (`NodeInfo::rdm`).
+    pub rdm: Option<RdmHandler>,
+    /// Apply ArtAddress (names, port-address programming) to the node
+    /// info (default true).
+    pub accept_address: bool,
 }
 
 impl Default for ReceiverConfig {
@@ -75,6 +89,8 @@ impl Default for ReceiverConfig {
             honor_sync: true,
             priority: DEFAULT_PRIORITY,
             universe_filter: None,
+            rdm: None,
+            accept_address: true,
         }
     }
 }
@@ -86,6 +102,10 @@ pub struct ReceiverStats {
     pub dmx: u64,
     pub polls: u64,
     pub syncs: u64,
+    /// ArtTodRequest, ArtTodControl and ArtRdm packets handled.
+    pub rdm: u64,
+    /// ArtAddress packets received.
+    pub addresses: u64,
     pub errors: u64,
 }
 
@@ -95,6 +115,8 @@ struct AtomicStats {
     dmx: AtomicU64,
     polls: AtomicU64,
     syncs: AtomicU64,
+    rdm: AtomicU64,
+    addresses: AtomicU64,
     errors: AtomicU64,
 }
 
@@ -105,6 +127,8 @@ impl AtomicStats {
             dmx: self.dmx.load(Ordering::Relaxed),
             polls: self.polls.load(Ordering::Relaxed),
             syncs: self.syncs.load(Ordering::Relaxed),
+            rdm: self.rdm.load(Ordering::Relaxed),
+            addresses: self.addresses.load(Ordering::Relaxed),
             errors: self.errors.load(Ordering::Relaxed),
         }
     }
@@ -122,23 +146,37 @@ pub struct ArtNetReceiver {
     thread: Option<JoinHandle<()>>,
     local_addr: SocketAddr,
     node: Arc<Mutex<NodeInfo>>,
+    node_generation: Arc<AtomicU64>,
+    rdm: Option<RdmHandler>,
     stats: Arc<AtomicStats>,
 }
 
 impl ArtNetReceiver {
     /// Bind the socket and start the receive thread.
-    pub fn start(config: ReceiverConfig, store: DmxStore) -> io::Result<Self> {
+    pub fn start(mut config: ReceiverConfig, store: DmxStore) -> io::Result<Self> {
         let socket = bind_reusable(SocketAddrV4::new(config.bind_ip, config.port))?;
         socket.set_read_timeout(Some(RECV_TIMEOUT))?;
         let local_addr = socket.local_addr()?;
         let stop = Arc::new(AtomicBool::new(false));
+        if config.rdm.is_some() {
+            config.node.rdm = true;
+        }
         let node = Arc::new(Mutex::new(config.node.clone()));
+        let node_generation = Arc::new(AtomicU64::new(0));
         let stats = Arc::new(AtomicStats::default());
+        let rdm = config.rdm.clone();
+        if let Some(h) = &rdm {
+            // The initial TOD is not "a change".
+            h.take_tod_dirty();
+        }
         let mut worker = Worker {
             socket,
             store,
             config,
             node: node.clone(),
+            node_generation: node_generation.clone(),
+            seen_generation: 0,
+            subscribers: HashMap::new(),
             stats: stats.clone(),
             last_sync: None,
             pending: HashMap::new(),
@@ -154,6 +192,8 @@ impl ArtNetReceiver {
             thread: Some(thread),
             local_addr,
             node,
+            node_generation,
+            rdm,
             stats,
         })
     }
@@ -164,8 +204,27 @@ impl ArtNetReceiver {
     }
 
     /// Replace the node description used for future ArtPollReplies.
-    pub fn set_node_info(&self, node: NodeInfo) {
-        *self.node.lock().unwrap_or_else(|e| e.into_inner()) = node;
+    /// Controllers that asked for reply-on-change get an unsolicited
+    /// ArtPollReply. `rdm` is kept on when the receiver has an RDM handler.
+    pub fn set_node_info(&self, mut node: NodeInfo) {
+        node.rdm |= self.rdm.is_some();
+        let mut cur = self.node.lock().unwrap_or_else(|e| e.into_inner());
+        if *cur != node {
+            *cur = node;
+            self.node_generation.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Current node description (including changes made remotely via
+    /// ArtAddress).
+    pub fn node_info(&self) -> NodeInfo {
+        self.node.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The RDM handler, if RDM is enabled. Update its responders when the
+    /// patch changes and drain its changes regularly.
+    pub fn rdm(&self) -> Option<&RdmHandler> {
+        self.rdm.as_ref()
     }
 
     /// Current counters.
@@ -193,6 +252,10 @@ struct Worker {
     store: DmxStore,
     config: ReceiverConfig,
     node: Arc<Mutex<NodeInfo>>,
+    node_generation: Arc<AtomicU64>,
+    seen_generation: u64,
+    /// Controllers that asked for unsolicited replies, with last poll time.
+    subscribers: HashMap<SocketAddr, Instant>,
     stats: Arc<AtomicStats>,
     last_sync: Option<Instant>,
     pending: HashMap<(SourceId, UniverseId), Vec<u8>>,
@@ -222,7 +285,48 @@ impl Worker {
             if self.last_expire.elapsed() >= RECV_TIMEOUT {
                 self.last_expire = Instant::now();
                 self.store.expire(monotonic_now());
+                self.subscribers
+                    .retain(|_, t| t.elapsed() < SUBSCRIBER_TIMEOUT);
             }
+            self.send_unsolicited();
+        }
+    }
+
+    fn node(&self) -> NodeInfo {
+        self.node.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Notify subscribed controllers about node and TOD changes.
+    fn send_unsolicited(&mut self) {
+        let generation = self.node_generation.load(Ordering::Relaxed);
+        if generation != self.seen_generation {
+            self.seen_generation = generation;
+            let targets: Vec<SocketAddr> = self.subscribers.keys().copied().collect();
+            for to in targets {
+                self.send_poll_replies(None, to);
+            }
+        }
+        if let Some(rdm) = &self.config.rdm {
+            let dirty = rdm.take_tod_dirty();
+            if !dirty.is_empty() && !self.subscribers.is_empty() {
+                let node = self.node();
+                for u in dirty {
+                    if !rdm.serves(&node, u) {
+                        continue;
+                    }
+                    for to in self.subscribers.keys() {
+                        for page in rdm.tod_data(&node, u) {
+                            self.send(&page.encode(), *to);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn send(&self, bytes: &[u8], to: SocketAddr) {
+        if let Err(e) = self.socket.send_to(bytes, to) {
+            tracing::warn!("failed to send Art-Net packet to {to}: {e}");
         }
     }
 
@@ -268,12 +372,30 @@ impl Worker {
             }
             ArtNetPacket::Poll(poll) => {
                 inc(&self.stats.polls);
+                if poll.reply_on_change() {
+                    self.subscribers.insert(from, Instant::now());
+                } else {
+                    self.subscribers.remove(&from);
+                }
                 if self.config.reply_to_poll {
-                    self.reply_to_poll(&poll, from);
+                    self.send_poll_replies(Some(&poll), from);
                 }
             }
             ArtNetPacket::Address(a) => {
-                tracing::debug!("ArtAddress from {from} ignored: {a:?}");
+                inc(&self.stats.addresses);
+                self.handle_address(&a, from);
+            }
+            ArtNetPacket::TodRequest(req) => {
+                inc(&self.stats.rdm);
+                self.handle_tod_request(&req, from);
+            }
+            ArtNetPacket::TodControl(ctl) => {
+                inc(&self.stats.rdm);
+                self.handle_tod_control(&ctl, from);
+            }
+            ArtNetPacket::Rdm(req) => {
+                inc(&self.stats.rdm);
+                self.handle_rdm(&req, from);
             }
             other => {
                 tracing::trace!("unhandled Art-Net packet from {from}: {other:?}");
@@ -281,7 +403,76 @@ impl Worker {
         }
     }
 
-    fn reply_to_poll(&self, poll: &ArtPoll, from: SocketAddr) {
+    fn handle_address(&mut self, a: &ArtAddress, from: SocketAddr) {
+        if !self.config.accept_address {
+            tracing::debug!("ArtAddress from {from} ignored");
+            return;
+        }
+        let changed = {
+            let mut node = self.node.lock().unwrap_or_else(|e| e.into_inner());
+            node.apply_address(a)
+        };
+        if changed {
+            tracing::info!("node reprogrammed by ArtAddress from {from}");
+            // Subscribers are notified by the generation check; the sender
+            // always gets a reply (Art-Net: ArtAddress is answered with an
+            // ArtPollReply).
+            self.node_generation.fetch_add(1, Ordering::Relaxed);
+        }
+        if !self.subscribers.contains_key(&from) || !changed {
+            self.send_poll_replies(None, from);
+        }
+    }
+
+    fn handle_tod_request(&self, req: &ArtTodRequest, from: SocketAddr) {
+        let Some(rdm) = &self.config.rdm else {
+            return;
+        };
+        let node = self.node();
+        for u in req.universes() {
+            if rdm.serves(&node, u) {
+                for page in rdm.tod_data(&node, u) {
+                    self.send(&page.encode(), from);
+                }
+            }
+        }
+    }
+
+    fn handle_tod_control(&self, ctl: &ArtTodControl, from: SocketAddr) {
+        let Some(rdm) = &self.config.rdm else {
+            return;
+        };
+        if ctl.command != ArtTodControl::ATC_FLUSH {
+            return;
+        }
+        let node = self.node();
+        let u = ctl.universe();
+        if rdm.serves(&node, u) {
+            // Virtual responders: "rediscovery" is instantaneous.
+            rdm.with_responders(|set| {
+                let list: Vec<_> = set.iter().map(|r| r.info.clone()).collect();
+                set.set(Vec::new());
+                set.set(list);
+            });
+            for page in rdm.tod_data(&node, u) {
+                self.send(&page.encode(), from);
+            }
+        }
+    }
+
+    fn handle_rdm(&self, req: &ArtRdm, from: SocketAddr) {
+        let Some(rdm) = &self.config.rdm else {
+            return;
+        };
+        if let Some(resp) = rdm.handle_art_rdm(req) {
+            self.send(&resp.encode(), from);
+        }
+    }
+
+    /// Send all ArtPollReply pages to `to`. With a poll, targeted mode is
+    /// honoured.
+    fn send_poll_replies(&self, poll: Option<&ArtPoll>, to: SocketAddr) {
+        let from = to;
         let ip = self
             .config
             .reply_ip
@@ -296,7 +487,10 @@ impl Worker {
         for page in node.poll_replies(ip, &report) {
             // Targeted mode: skip pages without a matching port (keep the
             // port-less page so the node is still visible).
-            if page.num_ports > 0 && !page.output_universes().iter().any(|u| poll.targets(*u)) {
+            if let Some(poll) = poll
+                && page.num_ports > 0
+                && !page.output_universes().iter().any(|u| poll.targets(*u))
+            {
                 continue;
             }
             // Reply to the poller's address (Art-Net 4 unicast reply). Real

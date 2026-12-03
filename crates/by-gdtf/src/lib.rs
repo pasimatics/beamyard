@@ -2,7 +2,9 @@
 //!
 //! - [`FixtureType::from_gdtf_bytes`] reads a `.gdtf` archive,
 //!   [`FixtureType::from_description_xml`] a bare `description.xml`.
-//! - [`mvr::MvrScene::from_bytes`] reads an `.mvr` archive.
+//! - [`mvr::MvrScene::from_bytes`] reads an `.mvr` archive,
+//!   [`mvr_write::MvrWriter`] writes one (with [`glb::write_glb`] for
+//!   embedded meshes).
 //!
 //! Parsers take bytes (no file system access) and are WASM compatible.
 //! Units: meters, degrees, Z-up right-handed. GDTF geometry positions are
@@ -18,7 +20,9 @@ mod attributes;
 mod dmx_mode;
 mod fixture_type;
 mod geometry;
+pub mod glb;
 pub mod mvr;
+pub mod mvr_write;
 mod physical;
 mod values;
 mod wheels;

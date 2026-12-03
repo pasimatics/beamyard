@@ -2,8 +2,8 @@
 
 use crate::packet::{DISCOVERY_UNIVERSE, MAX_PRIORITY};
 use crate::packet::{
-    DataPacket, DiscoveryPacket, OPT_STREAM_TERMINATED, SACN_PORT, SacnPacket, sacn_universe,
-    sequence_ok,
+    DataPacket, DiscoveryPacket, OPT_FORCE_SYNC, OPT_STREAM_TERMINATED, SACN_PORT, SacnPacket,
+    SyncPacket, sacn_universe, sequence_ok,
 };
 use by_core::UniverseId;
 use by_dmx::{DmxStore, SourceId, monotonic_now};
@@ -20,6 +20,13 @@ const RECV_TIMEOUT: Duration = Duration::from_millis(100);
 /// Discovered sources are forgotten after this long (E1.31: discovery is
 /// sent every 10 s).
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(25);
+/// Synchronization is considered lost after this long without a sync
+/// packet (E1.31 network data loss timeout).
+const SYNC_TIMEOUT: Duration = Duration::from_millis(2500);
+/// DMX start code for levels.
+pub const START_CODE_DMX: u8 = 0x00;
+/// Start code of per-slot priority packets (E1.31 "per-address priority").
+pub const START_CODE_PER_SLOT_PRIORITY: u8 = 0xDD;
 
 /// Multicast group of a 1-based sACN universe: `239.255.hi.lo`.
 pub fn multicast_addr(sacn_universe: u16) -> Ipv4Addr {
@@ -52,6 +59,14 @@ pub struct ReceiverConfig {
     pub discovery: bool,
     /// Accept packets with the preview flag (default false).
     pub accept_preview: bool,
+    /// Honour universe synchronization (default true): data packets with a
+    /// non-zero sync address are held until a sync packet for that address
+    /// arrives, while sync packets keep arriving (or always, when the
+    /// source sets Force_Synchronization). The multicast group of a sync
+    /// address is joined automatically.
+    pub synchronization: bool,
+    /// Honour per-slot priorities (start code 0xDD, default true).
+    pub per_slot_priority: bool,
 }
 
 impl Default for ReceiverConfig {
@@ -63,6 +78,8 @@ impl Default for ReceiverConfig {
             universes: Vec::new(),
             discovery: true,
             accept_preview: false,
+            synchronization: true,
+            per_slot_priority: true,
         }
     }
 }
@@ -85,6 +102,10 @@ pub struct ReceiverStats {
     pub out_of_sequence: u64,
     pub terminated: u64,
     pub ignored: u64,
+    /// Synchronization packets received.
+    pub syncs: u64,
+    /// Per-slot priority (0xDD) packets applied.
+    pub slot_priorities: u64,
     pub errors: u64,
 }
 
@@ -95,6 +116,8 @@ struct AtomicStats {
     out_of_sequence: AtomicU64,
     terminated: AtomicU64,
     ignored: AtomicU64,
+    syncs: AtomicU64,
+    slot_priorities: AtomicU64,
     errors: AtomicU64,
 }
 
@@ -108,6 +131,18 @@ struct Shared {
     joined: Mutex<BTreeSet<Ipv4Addr>>,
     discovered: Mutex<HashMap<[u8; 16], (DiscoveredSource, Instant)>>,
     stats: AtomicStats,
+}
+
+impl Shared {
+    fn join_group(&self, group: Ipv4Addr) -> io::Result<()> {
+        let mut joined = lock(&self.joined);
+        if joined.contains(&group) {
+            return Ok(());
+        }
+        self.socket.join_multicast_v4(&group, &self.interface)?;
+        joined.insert(group);
+        Ok(())
+    }
 }
 
 /// Background sACN receiver feeding a [`DmxStore`].
@@ -160,7 +195,11 @@ impl SacnReceiver {
             shared,
             store,
             accept_preview: config.accept_preview,
+            synchronization: config.synchronization,
+            per_slot_priority: config.per_slot_priority,
             sequences: HashMap::new(),
+            last_sync: HashMap::new(),
+            pending: HashMap::new(),
             last_expire: Instant::now(),
         };
         let stop = rx.stop.clone();
@@ -178,15 +217,7 @@ impl SacnReceiver {
     }
 
     fn join_group(&self, group: Ipv4Addr) -> io::Result<()> {
-        let mut joined = lock(&self.shared.joined);
-        if joined.contains(&group) {
-            return Ok(());
-        }
-        self.shared
-            .socket
-            .join_multicast_v4(&group, &self.shared.interface)?;
-        joined.insert(group);
-        Ok(())
+        self.shared.join_group(group)
     }
 
     /// Join the multicast group of a universe (idempotent).
@@ -239,6 +270,8 @@ impl SacnReceiver {
             out_of_sequence: s.out_of_sequence.load(Ordering::Relaxed),
             terminated: s.terminated.load(Ordering::Relaxed),
             ignored: s.ignored.load(Ordering::Relaxed),
+            syncs: s.syncs.load(Ordering::Relaxed),
+            slot_priorities: s.slot_priorities.load(Ordering::Relaxed),
             errors: s.errors.load(Ordering::Relaxed),
         }
     }
@@ -258,12 +291,25 @@ impl Drop for SacnReceiver {
     }
 }
 
+/// A data frame held back until its sync packet arrives.
+struct PendingFrame {
+    universe: UniverseId,
+    data: Vec<u8>,
+    priority: u8,
+}
+
 struct Worker {
     shared: Arc<Shared>,
     store: DmxStore,
     accept_preview: bool,
+    synchronization: bool,
+    per_slot_priority: bool,
     /// Last sequence number per (CID, universe).
     sequences: HashMap<([u8; 16], u16), (u8, Instant)>,
+    /// Last sync packet per sync address.
+    last_sync: HashMap<u16, Instant>,
+    /// Held frames per sync address, keyed by (CID, sACN universe).
+    pending: HashMap<u16, HashMap<([u8; 16], u16), PendingFrame>>,
     last_expire: Instant,
 }
 
@@ -293,6 +339,7 @@ impl Worker {
                 // Forget sequence state of silent sources.
                 self.sequences
                     .retain(|_, (_, t)| t.elapsed() < Duration::from_secs(10));
+                self.last_sync.retain(|_, t| t.elapsed() < SYNC_TIMEOUT * 4);
             }
         }
     }
@@ -335,10 +382,7 @@ impl Worker {
                     }
                 }
             }
-            SacnPacket::Sync(_) => {
-                // Synchronization is not implemented: data is applied
-                // immediately.
-            }
+            SacnPacket::Sync(sync) => self.handle_sync(&sync),
         }
     }
 
@@ -360,15 +404,66 @@ impl Worker {
         if p.options & OPT_STREAM_TERMINATED != 0 {
             inc(&self.shared.stats.terminated);
             self.sequences.remove(&key);
+            for frames in self.pending.values_mut() {
+                frames.remove(&key);
+            }
             self.store.remove_source(source, universe);
             return;
         }
-        if (p.preview() && !self.accept_preview) || p.start_code != 0 {
+        if p.preview() && !self.accept_preview {
             inc(&self.shared.stats.ignored);
             return;
         }
-        self.store
-            .submit(source, universe, p.data, p.priority.min(MAX_PRIORITY));
+        match p.start_code {
+            START_CODE_DMX => {}
+            START_CODE_PER_SLOT_PRIORITY if self.per_slot_priority => {
+                inc(&self.shared.stats.slot_priorities);
+                self.store
+                    .set_slot_priorities(source, universe, Some(p.data));
+                return;
+            }
+            _ => {
+                inc(&self.shared.stats.ignored);
+                return;
+            }
+        }
+        let priority = p.priority.min(MAX_PRIORITY);
+        if self.synchronization && p.sync_address != 0 {
+            let addr = p.sync_address;
+            if let Err(e) = self.shared.join_group(multicast_addr(addr)) {
+                tracing::debug!("sACN: joining sync universe {addr} failed: {e}");
+            }
+            let active = self
+                .last_sync
+                .get(&addr)
+                .is_some_and(|t| t.elapsed() < SYNC_TIMEOUT);
+            if active || p.options & OPT_FORCE_SYNC != 0 {
+                self.pending.entry(addr).or_default().insert(
+                    key,
+                    PendingFrame {
+                        universe,
+                        data: p.data.to_vec(),
+                        priority,
+                    },
+                );
+                return;
+            }
+        }
+        self.store.submit(source, universe, p.data, priority);
+    }
+
+    fn handle_sync(&mut self, sync: &SyncPacket) {
+        inc(&self.shared.stats.syncs);
+        if !self.synchronization || sync.sync_address == 0 {
+            return;
+        }
+        self.last_sync.insert(sync.sync_address, Instant::now());
+        if let Some(frames) = self.pending.remove(&sync.sync_address) {
+            for ((cid, _), f) in frames {
+                self.store
+                    .submit(SourceId::Sacn(cid), f.universe, &f.data, f.priority);
+            }
+        }
     }
 }
 
@@ -378,6 +473,7 @@ pub struct SacnSender {
     cid: [u8; 16],
     name: String,
     sequence: HashMap<u16, u8>,
+    sync_sequence: HashMap<u16, u8>,
     /// Destination port (default 5568).
     pub port: u16,
 }
@@ -399,6 +495,7 @@ impl SacnSender {
             cid,
             name: name.to_string(),
             sequence: HashMap::new(),
+            sync_sequence: HashMap::new(),
             port: SACN_PORT,
         })
     }
@@ -424,12 +521,15 @@ impl SacnSender {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn send_raw(
         &mut self,
         universe: UniverseId,
         data: &[u8],
         priority: u8,
         options: u8,
+        start_code: u8,
+        sync_address: u16,
         target: Option<SocketAddr>,
     ) -> io::Result<()> {
         let u = sacn_universe(universe).ok_or_else(|| {
@@ -439,11 +539,11 @@ impl SacnSender {
             cid: self.cid,
             source_name: self.name.clone(),
             priority,
-            sync_address: 0,
+            sync_address,
             sequence: self.next_seq(u),
             options,
             universe: u,
-            start_code: 0,
+            start_code,
             data,
         };
         let dest = self.dest(u, target);
@@ -459,7 +559,63 @@ impl SacnSender {
         priority: u8,
         target: Option<SocketAddr>,
     ) -> io::Result<()> {
-        self.send_raw(universe, data, priority, 0, target)
+        self.send_raw(universe, data, priority, 0, START_CODE_DMX, 0, target)
+    }
+
+    /// Send a data packet that receivers hold until a sync packet for the
+    /// 1-based `sync_universe` arrives (see [`send_sync`](Self::send_sync)).
+    pub fn send_synchronized(
+        &mut self,
+        universe: UniverseId,
+        data: &[u8],
+        priority: u8,
+        sync_universe: u16,
+        target: Option<SocketAddr>,
+    ) -> io::Result<()> {
+        self.send_raw(
+            universe,
+            data,
+            priority,
+            0,
+            START_CODE_DMX,
+            sync_universe,
+            target,
+        )
+    }
+
+    /// Send a synchronization packet for the 1-based `sync_universe`
+    /// (`target = None`: its multicast group).
+    pub fn send_sync(&mut self, sync_universe: u16, target: Option<SocketAddr>) -> io::Result<()> {
+        // Sync packets have their own sequence per sync address.
+        let seq = self.sync_sequence.entry(sync_universe).or_insert(0);
+        *seq = seq.wrapping_add(1);
+        let seq = *seq;
+        let packet = SyncPacket {
+            cid: self.cid,
+            sequence: seq,
+            sync_address: sync_universe,
+        };
+        let dest = self.dest(sync_universe, target);
+        self.socket.send_to(&packet.encode(), dest).map(|_| ())
+    }
+
+    /// Send per-slot priorities (start code 0xDD, 0 = slot not driven,
+    /// 1..=200).
+    pub fn send_slot_priorities(
+        &mut self,
+        universe: UniverseId,
+        priorities: &[u8],
+        target: Option<SocketAddr>,
+    ) -> io::Result<()> {
+        self.send_raw(
+            universe,
+            priorities,
+            100,
+            0,
+            START_CODE_PER_SLOT_PRIORITY,
+            0,
+            target,
+        )
     }
 
     /// Send stream-terminated packets (3 times, as per the spec).
@@ -469,7 +625,15 @@ impl SacnSender {
         target: Option<SocketAddr>,
     ) -> io::Result<()> {
         for _ in 0..3 {
-            self.send_raw(universe, &[], 100, OPT_STREAM_TERMINATED, target)?;
+            self.send_raw(
+                universe,
+                &[],
+                100,
+                OPT_STREAM_TERMINATED,
+                START_CODE_DMX,
+                0,
+                target,
+            )?;
         }
         Ok(())
     }

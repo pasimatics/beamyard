@@ -297,6 +297,7 @@ impl SceneCommand {
             SceneCommand::Rename { .. } => "rename".into(),
             SceneCommand::SetParent { .. } => "set parent".into(),
             SceneCommand::SetPatch { .. } => "set patch".into(),
+            SceneCommand::SetFixtureMode { .. } => "set fixture mode".into(),
             SceneCommand::Batch { label, .. } => label.clone(),
         }
     }
