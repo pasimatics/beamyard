@@ -2287,7 +2287,9 @@ name = "by-gdtf"
 version = "0.1.0"
 dependencies = [
  "by-core",
+ "by-library",
  "glam",
+ "gltf",
  "quick-xml 0.42.0",
  "serde",
  "thiserror 2.0.21",

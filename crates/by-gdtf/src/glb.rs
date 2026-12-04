@@ -18,6 +18,9 @@ pub struct GlbMesh<'a> {
     pub indices: &'a [u32],
     /// Optional base colour (linear RGBA) → a PBR material.
     pub color: Option<[f32; 4]>,
+    /// Optional `[metallic, roughness]` of that material (default
+    /// `[0.0, 0.8]`). Ignored without `color`.
+    pub metallic_roughness: Option<[f32; 2]>,
 }
 
 /// Errors of [`write_glb`].
@@ -152,10 +155,19 @@ pub fn write_glb(meshes: &[GlbMesh<'_>], generator: &str) -> Result<Vec<u8>, Glb
             accessors.len() - 1
         );
         if let Some(c) = m.color {
+            let unit = |v: f32| {
+                fmt_f32(if v.is_finite() {
+                    v.clamp(0.0, 1.0)
+                } else {
+                    1.0
+                })
+            };
+            let [metallic, roughness] = m.metallic_roughness.unwrap_or([0.0, 0.8]);
             materials.push(format!(
-                r#"{{"pbrMetallicRoughness":{{"baseColorFactor":[{}],"metallicFactor":0,"roughnessFactor":0.8}},"doubleSided":false}}"#,
-                c.map(|v| fmt_f32(if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 }))
-                    .join(",")
+                r#"{{"pbrMetallicRoughness":{{"baseColorFactor":[{}],"metallicFactor":{},"roughnessFactor":{}}},"doubleSided":false}}"#,
+                c.map(unit).join(","),
+                unit(metallic),
+                unit(roughness),
             ));
             prim.push_str(&format!(r#","material":{}"#, materials.len() - 1));
         }
@@ -217,6 +229,7 @@ mod tests {
                 normals: &normals,
                 indices: &[0, 1, 2],
                 color: Some([1.0, 0.5, 0.0, 1.0]),
+                metallic_roughness: None,
             }],
             "test",
         )
@@ -252,6 +265,7 @@ mod tests {
             normals: &[],
             indices: &[0, 1, 2],
             color: None,
+            metallic_roughness: None,
         };
         assert_eq!(write_glb(&[m], "x"), Err(GlbError::BadIndices(0)));
         let n = [[0.0; 3]];
@@ -267,6 +281,7 @@ mod tests {
             normals: &[],
             indices: &[],
             color: None,
+            metallic_roughness: None,
         };
         assert_eq!(write_glb(&[m], "x"), Err(GlbError::NonFinite(0)));
     }

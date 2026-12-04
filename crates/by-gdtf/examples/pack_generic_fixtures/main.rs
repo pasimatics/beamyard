@@ -4,14 +4,20 @@
 //! cargo run -p by-gdtf --example pack_generic_fixtures
 //! ```
 //!
-//! 1. Renders the procedural gobo images of the generic spot into
+//! 1. Builds the procedural 3D models (see `models.rs`) into
+//!    `src/<fixture>/models/gltf/<file>.glb` and sets the matching
+//!    `<Model>`'s `File`, `Length`, `Width` and `Height` in its
+//!    `description.xml` to the mesh's bounding box.
+//! 2. Renders the procedural gobo images of the generic spot into
 //!    `assets/library/fixtures/generic/src/generic-moving-spot/wheels/`.
-//! 2. Packs every `assets/library/fixtures/generic/src/<name>/` directory
+//! 3. Packs every `assets/library/fixtures/generic/src/<name>/` directory
 //!    (its `description.xml` plus all other files) into
 //!    `assets/library/fixtures/generic/<name>.gdtf`.
 //!
 //! The output is byte-for-byte reproducible (fixed zip timestamps, sorted
 //! entries, deterministic images).
+
+mod models;
 
 use std::f32::consts::{PI, TAU};
 use std::fs;
@@ -20,6 +26,18 @@ use std::path::{Path, PathBuf};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/library/fixtures/generic");
     let src = root.join("src");
+
+    for (dir, model, file, mesh) in models::all() {
+        let (size, glb) = mesh.to_glb();
+        let gltf_dir = src.join(dir).join("models/gltf");
+        fs::create_dir_all(&gltf_dir)?;
+        fs::write(gltf_dir.join(format!("{file}.glb")), &glb)?;
+        let desc_path = src.join(dir).join("description.xml");
+        let desc = fs::read_to_string(&desc_path)?;
+        let patched = set_model(&desc, model, file, size)
+            .ok_or_else(|| format!("{dir}: no <Model Name=\"{model}\">"))?;
+        fs::write(&desc_path, patched)?;
+    }
 
     let wheels = src.join("generic-moving-spot/wheels");
     fs::create_dir_all(&wheels)?;
@@ -59,6 +77,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     Ok(())
+}
+
+/// Replace the `<Model Name="{name}" …/>` element's `File`, `Length`,
+/// `Width` and `Height` attributes (millimeter precision, rounded up so
+/// the box encloses the mesh).
+fn set_model(desc: &str, name: &str, file: &str, size: glam::Vec3) -> Option<String> {
+    let start = desc.find(&format!("<Model Name=\"{name}\""))?;
+    let end = start + desc[start..].find("/>")? + 2;
+    let el = &desc[start..end];
+    let prim = el
+        .split("PrimitiveType=\"")
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .unwrap_or("Undefined");
+    let mm = |v: f32| format!("{:.3}", (v * 1000.0).ceil() / 1000.0);
+    let new = format!(
+        "<Model Name=\"{name}\" Length=\"{}\" Width=\"{}\" Height=\"{}\" PrimitiveType=\"{prim}\" File=\"{file}\"/>",
+        mm(size.x),
+        mm(size.y),
+        mm(size.z)
+    );
+    Some(format!("{}{new}{}", &desc[..start], &desc[end..]))
 }
 
 fn collect_files(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {

@@ -38,7 +38,7 @@ pollster.workspace = true
 uuid = { workspace = true, features = ["js"] }
 wasm-bindgen.workspace = true
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["WebSocket", "MessageEvent", "BinaryType", "Window", "Location", "ErrorEvent", "CloseEvent", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "File", "FileList", "FileReader", "Blob", "BlobPropertyBag", "Url", "Event", "EventTarget", "Storage", "CssStyleDeclaration"] }
+web-sys = { workspace = true, features = ["WebSocket", "MessageEvent", "BinaryType", "Window", "Location", "ErrorEvent", "CloseEvent", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "File", "FileList", "FileReader", "Blob", "BlobPropertyBag", "Url", "Event", "EventTarget", "Storage", "CssStyleDeclaration", "XmlHttpRequest", "XmlHttpRequestResponseType"] }
 
 [[bin]]
 name = "beamyard"

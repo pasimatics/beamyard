@@ -187,6 +187,8 @@ pub fn validate(
                 }
             }
             ObjectKind::Group => continue,
+            // Custom meshes: no catalog bounds; the origin is checked.
+            ObjectKind::Mesh { .. } => {}
         }
         if min_z < floor_z - 0.005 {
             r.issues.push(issue(
@@ -292,7 +294,7 @@ pub fn validate(
                         None => load.unknown_weight += 1,
                     }
                 }
-                ObjectKind::Group => {}
+                ObjectKind::Group | ObjectKind::Mesh { .. } => {}
             }
         }
         if has_truss {

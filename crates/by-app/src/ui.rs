@@ -729,7 +729,7 @@ fn scene_list(ui: &mut egui::Ui, state: &mut UiState, ed: &mut EditorRes) {
                     address: Some(a), ..
                 } => format!("💡 {}  ({a})", o.name),
                 ObjectKind::Fixture { .. } => format!("💡 {}", o.name),
-                ObjectKind::LibraryItem { .. } => o.name.clone(),
+                ObjectKind::LibraryItem { .. } | ObjectKind::Mesh { .. } => o.name.clone(),
                 ObjectKind::Group => format!("▸ {}", o.name),
             };
             (depth, o.id, label, o.kind == ObjectKind::Group)
@@ -920,6 +920,9 @@ fn properties(
     }
     if let ObjectKind::LibraryItem { item } = &obj.kind {
         ui.label(format!("Item: {item}"));
+    }
+    if let ObjectKind::Mesh { resource } = &obj.kind {
+        ui.label(format!("Mesh: {resource}"));
     }
 
     // Fixture patch.

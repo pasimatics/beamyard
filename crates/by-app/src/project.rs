@@ -14,7 +14,9 @@ use by_core::{History, Scene};
 use by_render::fixture::FixtureProfiles;
 use by_render::gizmo::{Placement, TransformGizmo};
 use by_render::library::LibraryCatalog;
+use by_render::model::MeshResources;
 use by_render::{HiddenObjects, SceneResource, Selection};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// Autosave interval (seconds) while the project has unsaved changes.
@@ -31,6 +33,9 @@ pub struct ProjectState {
     /// File the project was loaded from / saved to (native).
     pub path: Option<PathBuf>,
     pub settings: ProjectSettings,
+    /// Binary project resources (mesh files of `ObjectKind::Mesh`
+    /// objects); mirrored into the renderer's [`MeshResources`].
+    pub resources: BTreeMap<String, Vec<u8>>,
     /// Scene as last saved / loaded (for the dirty flag).
     saved_scene: Scene,
     /// Set by changes that do not show in the scene comparison (e.g. a
@@ -46,6 +51,7 @@ impl ProjectState {
             name: name.into(),
             path: None,
             settings: ProjectSettings::default(),
+            resources: BTreeMap::new(),
             saved_scene: scene.clone(),
             forced_dirty: false,
             dirty: false,
@@ -75,6 +81,7 @@ impl ProjectState {
         p.scene = scene.clone();
         p.settings = self.settings.clone();
         p.settings.grid_size = gizmo.grid_step;
+        p.resources = self.resources.clone();
         p
     }
 
@@ -284,6 +291,7 @@ pub struct ProjectCtx<'w> {
     pub recent: ResMut<'w, RecentFiles>,
     pub status: ResMut<'w, StatusMessage>,
     pub inbox: Res<'w, FileInbox>,
+    pub mesh_resources: ResMut<'w, MeshResources>,
 }
 
 impl ProjectCtx<'_> {
@@ -299,6 +307,7 @@ impl ProjectCtx<'_> {
     fn new_project(&mut self) {
         self.replace(Scene::default());
         *self.state = ProjectState::new("Untitled", &self.scene.0);
+        self.mesh_resources.set(BTreeMap::new());
         self.status.set("new project");
     }
 
@@ -306,7 +315,9 @@ impl ProjectCtx<'_> {
         match Project::from_json(bytes) {
             Ok(p) => {
                 self.replace(p.scene);
+                self.mesh_resources.set(p.resources.clone());
                 let mut st = ProjectState::new(p.name, &self.scene.0);
+                st.resources = p.resources;
                 if p.settings.grid_size > 0.0 {
                     self.gizmo.grid_step = p.settings.grid_size;
                 }
@@ -358,6 +369,8 @@ impl ProjectCtx<'_> {
         self.replace(import.scene);
         let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name);
         *self.state = ProjectState::new(stem, &Scene::default());
+        self.mesh_resources.set(import.resources.clone());
+        self.state.resources = import.resources;
         self.state.forced_dirty = true;
         self.state.update_dirty(&self.scene.0);
         self.status.set(format!(
@@ -564,6 +577,7 @@ mod tests {
         let mut scene = Scene::default();
         scene.add("x", ObjectKind::Group, Transform::default());
         let mut st = ProjectState::new("Show", &Scene::default());
+        st.resources.insert("mvr/a.glb".into(), vec![1, 2, 3]);
         st.update_dirty(&scene);
         assert!(st.is_dirty());
         let path =
@@ -578,6 +592,7 @@ mod tests {
         let p = Project::load(&path).unwrap();
         assert_eq!(p.scene, scene);
         assert_eq!(p.settings.grid_size, 1.0);
+        assert_eq!(p.resources["mvr/a.glb"], vec![1, 2, 3]);
         std::fs::remove_file(path).unwrap();
     }
 }

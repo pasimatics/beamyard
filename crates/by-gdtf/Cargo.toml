@@ -13,3 +13,7 @@ quick-xml.workspace = true
 zip.workspace = true
 serde.workspace = true
 glam.workspace = true
+gltf.workspace = true
+
+[dev-dependencies]
+by-library.workspace = true

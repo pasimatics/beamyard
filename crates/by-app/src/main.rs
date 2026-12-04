@@ -105,8 +105,11 @@ fn main() {
             (editing::apply_transform_commits, editing::apply_placements)
                 .after(by_render::gizmo::GizmoSystems),
             select_on_startup,
+            startup_view,
         ),
     );
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(Startup, open_startup_url);
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(PreStartup, user_fixtures::load_user_library);
     #[cfg(not(target_arch = "wasm32"))]
@@ -164,12 +167,12 @@ fn open_startup_file(mut actions: ResMut<project::ProjectActions>) {
     let _ = &mut actions;
 }
 
-/// Name of an object to select at startup: `BEAMYARD_SELECT=<name>`
-/// natively, `?select=<name>` on the web (used for screenshots / demos).
-fn startup_selection() -> Option<String> {
+/// A startup test hook: `BEAMYARD_<KEY>` natively, `?<key>=<value>` on the
+/// web.
+fn startup_param(key: &str) -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::env::var("BEAMYARD_SELECT").ok()
+        std::env::var(format!("BEAMYARD_{}", key.to_ascii_uppercase())).ok()
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -177,7 +180,7 @@ fn startup_selection() -> Option<String> {
         let q = search.trim_start_matches('?');
         q.split('&').find_map(|kv| {
             let (k, v) = kv.split_once('=')?;
-            (k == "select").then(|| {
+            (k == key).then(|| {
                 js_sys::decode_uri_component(&v.replace('+', " "))
                     .ok()
                     .and_then(|s| s.as_string())
@@ -187,7 +190,100 @@ fn startup_selection() -> Option<String> {
     }
 }
 
+/// Name of an object to select at startup: `BEAMYARD_SELECT=<name>`
+/// natively, `?select=<name>` on the web (used for screenshots / demos).
+/// Several names can be given separated by `|`.
+fn startup_selection() -> Option<String> {
+    startup_param("select")
+}
+
+/// Startup camera hooks (screenshots / demos): `frame=1` frames the
+/// selection (repeatedly during the first seconds, while fixture models
+/// load; `frame=clear` deselects afterwards), `orbit=<yaw>,<pitch>[,<zoom>]`
+/// (degrees, distance factor) sets the view direction.
+fn startup_view(
+    time: Res<Time<Real>>,
+    mut request: ResMut<by_render::camera::FrameRequest>,
+    mut cams: Query<&mut by_render::camera::OrbitCamera>,
+    mut selection: ResMut<by_render::Selection>,
+    mut params: Local<Option<(bool, Option<[f32; 3]>)>>,
+    mut cleared: Local<bool>,
+) {
+    let (frame, orbit) = *params.get_or_insert_with(|| {
+        let orbit = startup_param("orbit").map(|v| {
+            let n: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            [
+                n.first().copied().unwrap_or(20.0),
+                n.get(1).copied().unwrap_or(18.0),
+                n.get(2).copied().unwrap_or(1.0),
+            ]
+        });
+        (startup_param("frame").is_some(), orbit)
+    });
+    if time.elapsed_secs() > 25.0 || (!frame && orbit.is_none()) {
+        if frame && !*cleared && startup_param("frame").as_deref() == Some("clear") {
+            selection.clear();
+            *cleared = true;
+        }
+        return;
+    }
+    if frame {
+        request.requested = true;
+        request.distance_factor = orbit.map_or(1.0, |o| o[2]);
+    }
+    if let Some([yaw, pitch, _]) = orbit {
+        for mut cam in &mut cams {
+            cam.yaw = yaw.to_radians();
+            cam.pitch = pitch.to_radians();
+        }
+    }
+}
+
+/// Web test hook `?open=<url>`: fetch a `.byard` / `.mvr` / `.gdtf` file
+/// (relative to the page) and open it like a picked file.
+#[cfg(target_arch = "wasm32")]
+fn open_startup_url(inbox: Res<files::FileInbox>) {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    let Some(url) = startup_param("open") else {
+        return;
+    };
+    let lower = url.to_ascii_lowercase();
+    let kind = if lower.ends_with(".mvr") {
+        files::FileKind::Mvr
+    } else if lower.ends_with(".gdtf") {
+        files::FileKind::Gdtf
+    } else {
+        files::FileKind::Project
+    };
+    let Ok(xhr) = web_sys::XmlHttpRequest::new() else {
+        return;
+    };
+    if xhr.open("GET", &url).is_err() {
+        return;
+    }
+    xhr.set_response_type(web_sys::XmlHttpRequestResponseType::Arraybuffer);
+    let inbox = inbox.clone();
+    let xhr2 = xhr.clone();
+    let name = url.rsplit('/').next().unwrap_or(&url).to_string();
+    let onload = Closure::<dyn FnMut()>::new(move || match (xhr2.status(), xhr2.response()) {
+        (Ok(200), Ok(body)) => inbox.push(files::FileEvent::Opened {
+            kind,
+            name: name.clone(),
+            path: None,
+            bytes: js_sys::Uint8Array::new(&body).to_vec(),
+        }),
+        (status, _) => inbox.push(files::FileEvent::Error(format!(
+            "could not fetch {name}: {status:?}"
+        ))),
+    });
+    xhr.set_onload(Some(onload.as_ref().unchecked_ref()));
+    onload.forget();
+    let _ = xhr.send();
+}
+
 fn select_on_startup(
+    time: Res<Time<Real>>,
     scene: Res<SceneResource>,
     mut selection: ResMut<by_render::Selection>,
     mut done: Local<bool>,
@@ -195,15 +291,20 @@ fn select_on_startup(
     if *done {
         return;
     }
-    *done = true;
-    if let Some(name) = startup_selection() {
-        let ids: Vec<_> = scene
-            .0
-            .objects
-            .iter()
-            .filter(|o| o.name == name)
-            .map(|o| o.id)
-            .collect();
+    let Some(name) = startup_selection() else {
+        *done = true;
+        return;
+    };
+    let ids: Vec<_> = scene
+        .0
+        .objects
+        .iter()
+        .filter(|o| name.split('|').any(|n| n == o.name))
+        .map(|o| o.id)
+        .collect();
+    // Retry for a while: a file opened at startup (`?open=`) arrives later.
+    if !ids.is_empty() || time.elapsed_secs() > 25.0 {
+        *done = true;
         selection.set_many(ids);
     }
 }

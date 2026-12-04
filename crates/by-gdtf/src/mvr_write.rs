@@ -492,6 +492,7 @@ mod tests {
                     normals: &[],
                     indices: &[0, 1, 2],
                     color: None,
+                    metallic_roughness: None,
                 }],
             )
             .unwrap();

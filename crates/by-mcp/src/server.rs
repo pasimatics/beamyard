@@ -153,6 +153,10 @@ pub fn object_json(scene: &Scene, o: &SceneObject) -> Value {
             v["kind"] = "item".into();
             v["item"] = item.clone().into();
         }
+        ObjectKind::Mesh { resource } => {
+            v["kind"] = "mesh".into();
+            v["resource"] = resource.clone().into();
+        }
         ObjectKind::Group => {
             v["kind"] = "group".into();
             v["children"] = scene
@@ -231,6 +235,17 @@ pub fn scene_summary(scene: &Scene) -> String {
                         o.id.0,
                         fid.map(|f| format!(" FID {f}")).unwrap_or_default(),
                         address.map(|a| format!(" @ {}", bpatch::format_address(a))).unwrap_or_else(|| " unpatched".into()),
+                        round3(p.x),
+                        round3(p.y),
+                        round3(p.z)
+                    ));
+                }
+                ObjectKind::Mesh { resource } => {
+                    let p = o.transform.translation;
+                    out.push_str(&format!(
+                        "{indent}- mesh \"{}\" id={} {resource} at [{}, {}, {}]\n",
+                        o.name,
+                        o.id.0,
                         round3(p.x),
                         round3(p.y),
                         round3(p.z)

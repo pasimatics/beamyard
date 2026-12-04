@@ -6,7 +6,8 @@
 //! - [`stage::StagePlugin`]: floor, 1 m grid, dark "show" lighting
 //! - [`camera::OrbitCameraPlugin`]: MA-like orbit/pan/zoom camera, `F` frames the selection
 //! - [`scene_sync::SceneSyncPlugin`]: spawns/updates/despawns entities from the [`SceneResource`]
-//! - [`fixture::FixturePlugin`]: DMX → fixture state → yoke/head pose
+//! - [`fixture::FixturePlugin`]: DMX → fixture state → yoke/head pose (bodies
+//!   from the GDTF models' glTF/3DS meshes, see [`model`])
 //! - [`beam::BeamPlugin`]: volumetric beams, gobo projection and spot lights
 //! - [`look_override::LookOverridePlugin`] (added by the beam plugin): forced test looks (`?haze=0.6&gobo=3` / `BEAMYARD_LOOK`)
 //! - [`picking::PickingPlugin`]: click-to-select in the viewport (Shift/Ctrl adds)
@@ -29,6 +30,7 @@ pub mod gobo;
 pub mod integration;
 pub mod library;
 pub mod look_override;
+pub mod model;
 pub mod picking;
 pub mod projection;
 pub mod scene_sync;

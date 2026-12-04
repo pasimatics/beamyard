@@ -99,6 +99,7 @@ impl BatchBuilder {
             ObjectKind::Fixture { fixture_type, .. } => fixture_type.clone(),
             ObjectKind::LibraryItem { item } => item.clone(),
             ObjectKind::Group => "group".into(),
+            ObjectKind::Mesh { resource } => resource.clone(),
         };
         self.created.push(CreatedObject {
             id,

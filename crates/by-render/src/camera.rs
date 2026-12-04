@@ -20,7 +20,8 @@ pub struct OrbitCameraPlugin;
 
 impl Plugin for OrbitCameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_camera)
+        app.init_resource::<FrameRequest>()
+            .add_systems(Startup, spawn_camera)
             .add_systems(Update, (orbit_input, frame_selection, apply_orbit).chain());
     }
 }
@@ -142,15 +143,35 @@ pub(crate) fn orbit_input(
     }
 }
 
+/// Frame the selection (like pressing `F`) on the next update.
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct FrameRequest {
+    /// Set to `true` to request framing; reset by the camera.
+    pub requested: bool,
+    /// Multiplies the framed distance (`< 1` = closer).
+    pub distance_factor: f32,
+}
+
+impl Default for FrameRequest {
+    fn default() -> Self {
+        Self {
+            requested: false,
+            distance_factor: 1.0,
+        }
+    }
+}
+
 fn frame_selection(
     input: Res<ViewportInput>,
     keys: Res<ButtonInput<KeyCode>>,
+    mut request: ResMut<FrameRequest>,
     selection: Res<Selection>,
     hidden: Option<Res<HiddenObjects>>,
     objects: Query<(&SceneObjectRef, &GlobalTransform, Option<&ObjectBounds>)>,
     mut cams: Query<(&mut OrbitCamera, &Projection)>,
 ) {
-    if input.keyboard_blocked || !keys.just_pressed(KeyCode::KeyF) {
+    let requested = std::mem::take(&mut request.requested);
+    if !requested && (input.keyboard_blocked || !keys.just_pressed(KeyCode::KeyF)) {
         return;
     }
     let mut min = Vec3::splat(f32::MAX);
@@ -183,6 +204,10 @@ fn frame_selection(
             _ => 0.8,
         };
         cam.frame(center, radius, fov);
+        if requested && request.distance_factor > 0.0 {
+            cam.distance =
+                (cam.distance * request.distance_factor).clamp(cam.min_distance, cam.max_distance);
+        }
     }
 }
 

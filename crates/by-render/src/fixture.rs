@@ -18,6 +18,7 @@ use crate::coords::{quat_to_bevy, vec_to_bevy};
 use crate::integration::{
     BodyKind, FixtureProfile, FixtureState, GdtfAsset, GdtfLoader, fixture_asset_path,
 };
+use crate::model::{ModelBuilder, ModelCache};
 use crate::scene_sync::SceneEntities;
 use crate::{DmxSource, ObjectBounds, RenderSet, SceneResource};
 use bevy::math::Affine3A;
@@ -255,21 +256,38 @@ pub struct BodyBuilder<'a> {
     pub shared: &'a mut FixtureMeshes,
     pub meshes: &'a mut Assets<Mesh>,
     pub materials: &'a mut Assets<StandardMaterial>,
+    /// Cache of GDTF model meshes.
+    pub models: &'a mut ModelCache,
+    /// For model textures (`None`: textures are skipped).
+    pub images: Option<&'a mut Assets<Image>>,
 }
 
 impl BodyBuilder<'_> {
     /// Spawn lens, cone and spot light as children of `parent` at the
     /// local origin (beam along −Y).
+    ///
+    /// With `glow_only` (the fixture has a real model with its own lens)
+    /// the lens disc is drawn additively: invisible while dark, glowing in
+    /// the beam colour when on.
     fn spawn_beam(
         &mut self,
         c: &mut ChildSpawnerCommands,
         lens_radius: f32,
         path: String,
+        glow_only: bool,
     ) -> BeamPart {
         let lens_mat = self.materials.add(StandardMaterial {
             base_color: Color::BLACK,
             emissive: LinearRgba::BLACK,
-            perceptual_roughness: 0.1,
+            perceptual_roughness: if glow_only { 1.0 } else { 0.1 },
+            // No specular either, so the additive disc is truly invisible
+            // while dark.
+            reflectance: if glow_only { 0.0 } else { 0.5 },
+            alpha_mode: if glow_only {
+                AlphaMode::Add
+            } else {
+                AlphaMode::Opaque
+            },
             ..default()
         });
         let lens = c
@@ -335,7 +353,9 @@ pub fn spawn_fixture_body(
         let pan = eval.pan_axis().map(str::to_owned);
         let tilt = eval.tilt_axis().map(str::to_owned);
         let mut ctx = GdtfSpawn {
+            fixture_type: &profile.fixture_type,
             ft,
+            any_model: false,
             pan,
             tilt,
             parts: &mut parts,
@@ -359,7 +379,10 @@ pub fn spawn_fixture_body(
 }
 
 struct GdtfSpawn<'a> {
-    ft: &'a FixtureType,
+    fixture_type: &'a str,
+    ft: &'a Arc<FixtureType>,
+    /// A real model mesh has been used (lenses become glow-only).
+    any_model: bool,
     pan: Option<String>,
     tilt: Option<String>,
     parts: &'a mut FixtureParts,
@@ -416,41 +439,69 @@ impl GdtfSpawn<'_> {
             });
             self.parts.axes.push(e.id());
         }
-        // Model box/cylinder.
+        // Model: real mesh from the GDTF if available, else box/cylinder.
         let model = geo.model.as_deref().and_then(|m| self.ft.model(m));
-        let mut children: Vec<(Mesh3d, Transform)> = Vec::new();
-        if let Some(m) = model
+        let mut children: Vec<(Mesh3d, Transform, Option<Handle<StandardMaterial>>)> = Vec::new();
+        let is_beam = matches!(geo.kind, GeometryKind::Beam(_));
+        let real = match model {
+            Some(m) if !is_beam => {
+                let mut mb = ModelBuilder {
+                    meshes: b.meshes,
+                    materials: b.materials,
+                    images: b.images.as_deref_mut(),
+                };
+                b.models.gdtf_model(self.fixture_type, self.ft, m, &mut mb)
+            }
+            _ => None,
+        };
+        if let Some(assets) = real {
+            self.any_model = true;
+            for part in &assets.parts {
+                children.push((
+                    Mesh3d(part.mesh.clone()),
+                    Transform::IDENTITY,
+                    part.material.clone(),
+                ));
+            }
+            for corner in crate::camera::corners(assets.min, assets.max) {
+                let p = world.transform_point3(corner);
+                self.bounds.0 = self.bounds.0.min(p);
+                self.bounds.1 = self.bounds.1.max(p);
+            }
+        } else if let Some(m) = model
             && m.length > 0.0
             && m.width > 0.0
             && m.height > 0.0
-            && !matches!(geo.kind, GeometryKind::Beam(_))
+            && !is_beam
         {
             // Model dims: length = X, width = Y, height = Z (core).
             let size = Vec3::new(m.length, m.height, m.width);
             let cube = b.shared.unit_cube.clone();
             let cyl = b.shared.unit_cylinder.clone();
+            let mut shapes: Vec<(Mesh3d, Transform)> = Vec::new();
             match m.primitive_type {
                 // U-shaped yoke: two arms and a bridge at the top.
                 PrimitiveType::Yoke => {
                     let arm = Vec3::new(0.06f32.min(size.x * 0.2), size.y, size.z.min(0.14));
                     for sx in [-0.5f32, 0.5] {
-                        children.push((
+                        shapes.push((
                             Mesh3d(cube.clone()),
                             Transform::from_xyz(sx * (size.x - arm.x), 0.0, 0.0).with_scale(arm),
                         ));
                     }
                     let bridge = Vec3::new(size.x, 0.05f32.min(size.y * 0.2), arm.z);
-                    children.push((
+                    shapes.push((
                         Mesh3d(cube),
                         Transform::from_xyz(0.0, 0.5 * (size.y - bridge.y), 0.0).with_scale(bridge),
                     ));
                 }
                 // Barrel along the beam axis.
                 PrimitiveType::Head | PrimitiveType::Cylinder | PrimitiveType::Conventional => {
-                    children.push((Mesh3d(cyl), Transform::from_scale(size)));
+                    shapes.push((Mesh3d(cyl), Transform::from_scale(size)));
                 }
-                _ => children.push((Mesh3d(cube), Transform::from_scale(size))),
+                _ => shapes.push((Mesh3d(cube), Transform::from_scale(size))),
             }
+            children.extend(shapes.into_iter().map(|(m, t)| (m, t, None)));
             for corner in crate::camera::corners(-size * 0.5, size * 0.5) {
                 let p = world.transform_point3(corner);
                 self.bounds.0 = self.bounds.0.min(p);
@@ -460,8 +511,8 @@ impl GdtfSpawn<'_> {
         let body = b.shared.body.clone();
         let mut beam_part = None;
         e.with_children(|cc| {
-            for (mesh, t) in children {
-                cc.spawn((mesh, MeshMaterial3d(body.clone()), t));
+            for (mesh, t, mat) in children {
+                cc.spawn((mesh, MeshMaterial3d(mat.unwrap_or_else(|| body.clone())), t));
             }
             if let GeometryKind::Beam(beam) = &geo.kind {
                 let r = if beam.beam_radius > 0.0 {
@@ -469,7 +520,7 @@ impl GdtfSpawn<'_> {
                 } else {
                     0.05
                 };
-                beam_part = Some(b.spawn_beam(cc, r, path.clone()));
+                beam_part = Some(b.spawn_beam(cc, r, path.clone(), self.any_model));
             }
             for child in &geo.children {
                 self.spawn(cc, b, child, world, path.clone(), depth + 1);
@@ -563,7 +614,7 @@ fn spawn_procedural_body(
                 .with_children(|lens| {
                     parts
                         .beams
-                        .push(b.spawn_beam(lens, head_r * 0.85, "Beam".into()));
+                        .push(b.spawn_beam(lens, head_r * 0.85, "Beam".into(), false));
                 });
             });
         });

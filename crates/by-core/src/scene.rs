@@ -68,6 +68,13 @@ pub enum ObjectKind {
     },
     /// Grouping node without geometry.
     Group,
+    /// A custom mesh from the project's resources (e.g. an imported MVR
+    /// `Geometry3D`), see [`crate::project::Project::resources`]. The mesh
+    /// is in the object's local frame; the object's transform places it.
+    Mesh {
+        /// Key into the project resources, e.g. `"mvr/stage.glb"`.
+        resource: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

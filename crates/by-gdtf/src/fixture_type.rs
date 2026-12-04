@@ -345,13 +345,37 @@ impl FixtureType {
         self.resource_with_stem("wheels/", media_file_name, &["png", "jpg", "jpeg", "svg"])
     }
 
-    /// Mesh file for a model, preferring glTF over 3DS
-    /// (`models/gltf/<file>.glb`, `models/3ds/<file>.3ds`, …).
+    /// Mesh file for a model: glTF binary first (GDTF 1.2:
+    /// `models/gltf/<file>.glb`, then the `gltf_low` / `gltf_high` level of
+    /// detail folders), then 3DS (GDTF 1.0/1.1: `models/3ds/<file>.3ds`,
+    /// `3ds_low`, `3ds_high`). SVG drawings are ignored.
     pub fn model_file(&self, model: &Model) -> Option<(&str, &[u8])> {
         let file = model.file.as_deref()?;
-        self.resource_with_stem("models/gltf/", file, &["glb", "gltf"])
-            .or_else(|| self.resource_with_stem("models/3ds/", file, &["3ds"]))
-            .or_else(|| self.resource_with_stem("models/svg/", file, &["svg"]))
+        const DIRS: &[(&str, &[&str])] = &[
+            ("models/gltf/", &["glb"]),
+            ("models/gltf_low/", &["glb"]),
+            ("models/gltf_high/", &["glb"]),
+            ("models/3ds/", &["3ds"]),
+            ("models/3ds_low/", &["3ds"]),
+            ("models/3ds_high/", &["3ds"]),
+        ];
+        DIRS.iter()
+            .find_map(|(dir, exts)| self.resource_with_stem(dir, file, exts))
+    }
+
+    /// The model's mesh, sized to its `Length × Width × Height` (see
+    /// [`crate::model_mesh::load_gdtf_model`]). `None` if the model has no
+    /// mesh file in the archive.
+    pub fn model_mesh(
+        &self,
+        model: &Model,
+    ) -> Option<Result<crate::ModelMesh, crate::ModelMeshError>> {
+        let (path, bytes) = self.model_file(model)?;
+        Some(crate::model_mesh::load_gdtf_model(
+            path,
+            bytes,
+            glam::Vec3::new(model.length, model.width, model.height),
+        ))
     }
 
     fn resource_with_stem(&self, dir: &str, stem: &str, exts: &[&str]) -> Option<(&str, &[u8])> {

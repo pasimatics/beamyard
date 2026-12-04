@@ -6,6 +6,9 @@
 //!   [`mvr_write::MvrWriter`] writes one (with [`glb::write_glb`] for
 //!   embedded meshes).
 //!
+//! - [`model_mesh::ModelMesh`] reads model meshes (`.glb`, `.3ds`);
+//!   [`FixtureType::model_mesh`] loads a GDTF model sized to its dimensions.
+//!
 //! Parsers take bytes (no file system access) and are WASM compatible.
 //! Units: meters, degrees, Z-up right-handed. GDTF geometry positions are
 //! returned as [`glam::Affine3A`] in meters; MVR matrices (millimeters) are
@@ -21,6 +24,7 @@ mod dmx_mode;
 mod fixture_type;
 mod geometry;
 pub mod glb;
+pub mod model_mesh;
 pub mod mvr;
 pub mod mvr_write;
 mod physical;
@@ -37,6 +41,7 @@ pub use dmx_mode::{
 };
 pub use fixture_type::{ChannelInstance, FixtureType};
 pub use geometry::{Beam, BeamType, Break, Geometry, GeometryInstance, GeometryKind};
+pub use model_mesh::{ModelMesh, ModelMeshError};
 pub use physical::{ColorSpace, Emitter, Filter, Model, PhysicalDescriptions, PrimitiveType};
 pub use values::{ColorCie, DmxValue, parse_gdtf_matrix, parse_gdtf_rotation, parse_mvr_matrix};
 pub use wheels::{PrismFacet, Wheel, WheelSlot};

@@ -89,7 +89,7 @@ workspace `assets/` when run via cargo.
 
 User files (GDTF, MVR, `.byard`) are loaded via File → Open / Import in the browser (file picker). Uploaded GDTFs last for the session.
 
-Test hooks: `?select=<name>` selects an object at startup; `?haze=0.6&gobo=3&prism=3&split=0.5&proj=0` forces a look (natively via `BEAMYARD_SELECT` / `BEAMYARD_LOOK`).
+Test hooks: `?select=<name>[|<name>…]` selects objects at startup; `?open=<url>` fetches and opens a `.byard` / `.mvr` / `.gdtf` (relative to the page); `?frame=1` frames the selection (`frame=clear` deselects afterwards) and `?orbit=<yaw>,<pitch>[,<zoom>]` sets the view (degrees, distance factor); `?haze=0.6&gobo=3&prism=3&split=0.5&proj=0` forces a look (natively via `BEAMYARD_SELECT` / `BEAMYARD_LOOK`).
 
 ## Native-only extras
 

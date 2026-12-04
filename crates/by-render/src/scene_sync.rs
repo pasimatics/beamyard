@@ -13,6 +13,7 @@ use crate::fixture::{
     BodyBuilder, Fixture, FixtureLiveState, FixtureMeshes, FixtureProfiles, spawn_fixture_body,
 };
 use crate::library::{LibraryAssets, LibraryCatalog};
+use crate::model::{MeshResources, ModelBuilder, ModelCache};
 use crate::{ObjectBounds, RenderSet, SceneObjectRef, SceneResource, Selection};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
@@ -23,12 +24,17 @@ pub struct SceneSyncPlugin;
 
 impl Plugin for SceneSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SceneEntities>().add_systems(
-            Update,
-            sync_scene
-                .run_if(resource_changed::<SceneResource>)
-                .in_set(RenderSet::SceneSync),
-        );
+        app.init_resource::<SceneEntities>()
+            .init_resource::<ModelCache>()
+            .init_resource::<MeshResources>()
+            .add_systems(
+                Update,
+                sync_scene
+                    .run_if(|s: Res<SceneResource>, m: Res<MeshResources>| {
+                        s.is_changed() || m.is_changed()
+                    })
+                    .in_set(RenderSet::SceneSync),
+            );
     }
 }
 
@@ -47,12 +53,17 @@ struct SpawnedFrom {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Shape {
-    Fixture { fixture_type: String, mode: String },
+    Fixture {
+        fixture_type: String,
+        mode: String,
+    },
     Item(String),
     Group,
+    /// Project mesh resource and the [`MeshResources`] generation.
+    Mesh(String, u64),
 }
 
-fn shape_of(kind: &ObjectKind) -> Shape {
+fn shape_of(kind: &ObjectKind, resources: &MeshResources) -> Shape {
     match kind {
         ObjectKind::Fixture {
             fixture_type, mode, ..
@@ -62,7 +73,23 @@ fn shape_of(kind: &ObjectKind) -> Shape {
         },
         ObjectKind::LibraryItem { item } => Shape::Item(item.clone()),
         ObjectKind::Group => Shape::Group,
+        ObjectKind::Mesh { resource } => Shape::Mesh(resource.clone(), resources.generation()),
     }
+}
+
+/// Asset stores and caches used to spawn objects.
+#[derive(bevy::ecs::system::SystemParam)]
+struct SpawnAssets<'w> {
+    catalog: Res<'w, LibraryCatalog>,
+    lib_assets: ResMut<'w, LibraryAssets>,
+    profiles: ResMut<'w, FixtureProfiles>,
+    fixture_meshes: ResMut<'w, FixtureMeshes>,
+    models: ResMut<'w, ModelCache>,
+    resources: Res<'w, MeshResources>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+    images: Option<ResMut<'w, Assets<Image>>>,
+    server: Option<Res<'w, AssetServer>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -73,13 +100,7 @@ fn sync_scene(
     mut selection: ResMut<Selection>,
     spawned: Query<&SpawnedFrom>,
     mut fixtures: Query<&mut Fixture>,
-    catalog: Res<LibraryCatalog>,
-    mut lib_assets: ResMut<LibraryAssets>,
-    mut profiles: ResMut<FixtureProfiles>,
-    mut fixture_meshes: ResMut<FixtureMeshes>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    server: Option<Res<AssetServer>>,
+    mut assets: SpawnAssets,
 ) {
     let present: HashSet<ObjectId> = scene.0.objects.iter().map(|o| o.id).collect();
 
@@ -87,7 +108,7 @@ fn sync_scene(
     let mut rebuild: HashSet<ObjectId> = HashSet::default();
     for obj in &scene.0.objects {
         let want = SpawnedFrom {
-            shape: shape_of(&obj.kind),
+            shape: shape_of(&obj.kind, &assets.resources),
         };
         match entities.map.get(&obj.id).and_then(|e| spawned.get(*e).ok()) {
             Some(have) if have.shape == want.shape => {}
@@ -129,37 +150,31 @@ fn sync_scene(
                 }
             }
             None => {
-                let e = spawn_object(
-                    &mut commands,
-                    obj,
-                    transform,
-                    &catalog,
-                    &mut lib_assets,
-                    &mut profiles,
-                    &mut fixture_meshes,
-                    &mut meshes,
-                    &mut materials,
-                    server.as_deref(),
-                );
+                let e = spawn_object(&mut commands, obj, transform, &mut assets);
                 entities.map.insert(obj.id, e);
             }
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn spawn_object(
     commands: &mut Commands,
     obj: &SceneObject,
     transform: Transform,
-    catalog: &LibraryCatalog,
-    lib_assets: &mut LibraryAssets,
-    profiles: &mut FixtureProfiles,
-    fixture_meshes: &mut FixtureMeshes,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    server: Option<&AssetServer>,
+    a: &mut SpawnAssets,
 ) -> Entity {
+    let SpawnAssets {
+        catalog,
+        lib_assets,
+        profiles,
+        fixture_meshes,
+        models,
+        resources,
+        meshes,
+        materials,
+        images,
+        server,
+    } = a;
     let root = commands
         .spawn((
             Name::new(obj.name.clone()),
@@ -167,7 +182,7 @@ fn spawn_object(
             transform,
             Visibility::default(),
             SpawnedFrom {
-                shape: shape_of(&obj.kind),
+                shape: shape_of(&obj.kind, resources),
             },
         ))
         .id();
@@ -204,11 +219,13 @@ fn spawn_object(
             address,
             ..
         } => {
-            let profile = profiles.get(fixture_type, mode, server);
+            let profile = profiles.get(fixture_type, mode, server.as_deref());
             let mut builder = BodyBuilder {
                 shared: fixture_meshes,
                 meshes,
                 materials,
+                models,
+                images: images.as_deref_mut(),
             };
             let (parts, bounds) = spawn_fixture_body(commands, root, &profile, &mut builder);
             commands.entity(root).insert((
@@ -224,6 +241,53 @@ fn spawn_object(
             ));
         }
         ObjectKind::Group => {}
+        ObjectKind::Mesh { resource } => {
+            let mut mb = ModelBuilder {
+                meshes,
+                materials,
+                images: images.as_deref_mut(),
+            };
+            match models.resource_model(resources, resource, &mut mb) {
+                Some(model) => {
+                    let default_mat =
+                        lib_assets.material(by_library::MaterialHint::Generic, materials);
+                    commands.entity(root).insert(ObjectBounds {
+                        min: model.min,
+                        max: model.max,
+                    });
+                    commands.entity(root).with_children(|c| {
+                        for part in &model.parts {
+                            c.spawn((
+                                Mesh3d(part.mesh.clone()),
+                                MeshMaterial3d(
+                                    part.material.clone().unwrap_or_else(|| default_mat.clone()),
+                                ),
+                                Transform::IDENTITY,
+                            ));
+                        }
+                    });
+                }
+                None => {
+                    // Missing / unreadable resource: a small stand-in box.
+                    let lib = lib_assets.item(&catalog.0, "props/box/cube-1m", meshes, materials);
+                    commands.entity(root).insert(ObjectBounds {
+                        min: Vec3::splat(-0.15),
+                        max: Vec3::splat(0.15),
+                    });
+                    if let Some(lib) = lib {
+                        commands.entity(root).with_children(|c| {
+                            for part in &lib.parts {
+                                c.spawn((
+                                    Mesh3d(part.mesh.clone()),
+                                    MeshMaterial3d(part.material.clone()),
+                                    Transform::from_scale(Vec3::splat(0.3)),
+                                ));
+                            }
+                        });
+                    }
+                }
+            }
+        }
     }
     root
 }

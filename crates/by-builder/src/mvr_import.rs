@@ -10,10 +10,15 @@
 //! - fixtures → [`ObjectKind::Fixture`] with type `user/<GDTF name>`, the
 //!   GDTF mode (first mode of the embedded GDTF when missing), the first
 //!   DMX address of break 0 and the numeric fixture id as FID
-//! - trusses → the closest straight catalog truss (family code and length
-//!   guessed from the object / symbol name), else a placeholder box
-//! - other scene objects, supports, screens, projectors → a catalog item
-//!   whose name matches, else a small placeholder box
+//! - trusses with readable `Geometry3D` meshes → [`ObjectKind::Mesh`] (the
+//!   real shape, e.g. for corners and circles), else the closest straight
+//!   catalog truss (family code and length guessed from the object / symbol
+//!   name), else a placeholder box
+//! - other scene objects, supports, screens, projectors with `Geometry3D`
+//!   meshes (direct or through `Symbol`s; `.glb` or `.3ds`) →
+//!   [`ObjectKind::Mesh`] with the meshes baked into one resource (see
+//!   [`MvrImport::resources`]); without usable meshes a catalog item whose
+//!   name matches, else a small placeholder box
 //! - focus points are skipped
 //!
 //! MVR and Beamyard share the coordinate convention (meters after parsing,
@@ -22,9 +27,11 @@
 
 use crate::truss::TrussFamily;
 use by_core::{ObjectId, ObjectKind, Scene, SceneObject, Transform};
+use by_gdtf::ModelMesh;
 use by_gdtf::mvr::{MvrObject, MvrObjectKind, MvrScene};
 use by_library::{Catalog, ItemParams, TrussShape};
 use glam::{Affine3A, Quat, Vec3};
+use std::collections::BTreeMap;
 
 /// Library item used for objects without a catalog match.
 pub const PLACEHOLDER_ITEM: &str = "props/box/cube-1m";
@@ -51,6 +58,9 @@ pub struct MvrImport {
     pub fixture_types: Vec<ImportedFixtureType>,
     /// Non-fatal problems (missing GDTFs, placeholder objects, ...).
     pub warnings: Vec<String>,
+    /// Mesh resources of [`ObjectKind::Mesh`] objects (key → `.glb`
+    /// bytes, meters), to be stored in the project's resources.
+    pub resources: BTreeMap<String, Vec<u8>>,
 }
 
 impl MvrImport {
@@ -118,6 +128,8 @@ pub fn import_mvr(mvr: &MvrScene, catalog: &Catalog) -> MvrImport {
         mvr,
         catalog,
         out: MvrImport::default(),
+        files: BTreeMap::new(),
+        composed: BTreeMap::new(),
     };
     for layer in &mvr.layers {
         let lid = ObjectId::new();
@@ -144,6 +156,10 @@ struct Ctx<'a> {
     mvr: &'a MvrScene,
     catalog: &'a Catalog,
     out: MvrImport,
+    /// Parsed geometry files (`None` = missing or unreadable).
+    files: BTreeMap<String, Option<ModelMesh>>,
+    /// Composition key (files + matrices) → resource key (`None` = empty).
+    composed: BTreeMap<String, Option<String>>,
 }
 
 impl Ctx<'_> {
@@ -167,24 +183,30 @@ impl Ctx<'_> {
                 transform.scale = Vec3::ONE;
                 self.fixture(o, &name)
             }
-            MvrObjectKind::Truss => {
-                transform.scale = Vec3::ONE;
-                let hint = self.name_hint(o);
-                match match_truss(self.catalog, &hint) {
-                    Some(item) => ObjectKind::LibraryItem { item },
-                    None => self.placeholder(&name, &mut transform),
-                }
-            }
-            _ => {
-                let hint = self.name_hint(o);
-                match match_item(self.catalog, &hint) {
-                    Some(item) => {
-                        transform.scale = Vec3::ONE;
-                        ObjectKind::LibraryItem { item }
+            MvrObjectKind::Truss => match self.mesh(o, &name) {
+                Some(resource) => ObjectKind::Mesh { resource },
+                None => {
+                    transform.scale = Vec3::ONE;
+                    let hint = self.name_hint(o);
+                    match match_truss(self.catalog, &hint) {
+                        Some(item) => ObjectKind::LibraryItem { item },
+                        None => self.placeholder(&name, &mut transform),
                     }
-                    None => self.placeholder(&name, &mut transform),
                 }
-            }
+            },
+            _ => match self.mesh(o, &name) {
+                Some(resource) => ObjectKind::Mesh { resource },
+                None => {
+                    let hint = self.name_hint(o);
+                    match match_item(self.catalog, &hint) {
+                        Some(item) => {
+                            transform.scale = Vec3::ONE;
+                            ObjectKind::LibraryItem { item }
+                        }
+                        None => self.placeholder(&name, &mut transform),
+                    }
+                }
+            },
         };
         self.push(SceneObject {
             id,
@@ -212,6 +234,149 @@ impl Ctx<'_> {
             s.push_str(&g.file_name);
         }
         s
+    }
+
+    /// Geometry files of an object (direct `Geometry3D`s and those of its
+    /// symbols, recursively) with their matrices relative to the object.
+    fn geometry_files(&self, o: &MvrObject) -> Vec<(String, Affine3A)> {
+        fn rec(
+            ctx: &Ctx<'_>,
+            geos: &[by_gdtf::mvr::Geometry3D],
+            syms: &[by_gdtf::mvr::SymbolRef],
+            m: Affine3A,
+            depth: usize,
+            out: &mut Vec<(String, Affine3A)>,
+        ) {
+            if depth > 8 {
+                return;
+            }
+            for g in geos {
+                if !g.file_name.is_empty() {
+                    out.push((g.file_name.clone(), m * g.matrix));
+                }
+            }
+            for s in syms {
+                if let Some(d) = ctx.mvr.symdef(&s.symdef) {
+                    rec(ctx, &d.geometries, &d.symbols, m * s.matrix, depth + 1, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        rec(
+            self,
+            &o.geometries,
+            &o.symbols,
+            Affine3A::IDENTITY,
+            0,
+            &mut out,
+        );
+        out
+    }
+
+    /// Parsed (meters, Z-up) mesh of a geometry file, cached.
+    fn file_mesh(&mut self, file: &str, object: &str) -> Option<&ModelMesh> {
+        if !self.files.contains_key(file) {
+            let base = |p: &str| {
+                p.rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(p)
+                    .to_ascii_lowercase()
+            };
+            let bytes = self.mvr.resources.get(file).or_else(|| {
+                self.mvr
+                    .resources
+                    .iter()
+                    .find(|(k, _)| base(k) == base(file))
+                    .map(|(_, v)| v)
+            });
+            let mesh = match bytes {
+                None => {
+                    self.out.warnings.push(format!(
+                        "\"{object}\": geometry file {file:?} is not in the MVR"
+                    ));
+                    None
+                }
+                Some(b) => match ModelMesh::from_mvr_file(file, b) {
+                    Ok(m) => Some(m),
+                    Err(e) => {
+                        self.out
+                            .warnings
+                            .push(format!("\"{object}\": could not read {file:?}: {e}"));
+                        None
+                    }
+                },
+            };
+            self.files.insert(file.to_string(), mesh);
+        }
+        self.files.get(file).and_then(Option::as_ref)
+    }
+
+    /// Resource key of the object's baked meshes, `None` without any
+    /// readable mesh. A single `.glb` without offset is kept verbatim
+    /// (materials and textures included); everything else is merged and
+    /// written as a new `.glb`. Identical compositions share a resource.
+    fn mesh(&mut self, o: &MvrObject, name: &str) -> Option<String> {
+        let files = self.geometry_files(o);
+        if files.is_empty() {
+            return None;
+        }
+        let key = files
+            .iter()
+            .map(|(f, m)| format!("{f}@{:?}", m.to_cols_array()))
+            .collect::<Vec<_>>()
+            .join("|");
+        if let Some(r) = self.composed.get(&key) {
+            return r.clone();
+        }
+        let mut merged = ModelMesh::default();
+        for (file, m) in &files {
+            if let Some(mesh) = self.file_mesh(file, name) {
+                merged.merge(mesh, *m);
+            }
+        }
+        let resource = if merged.triangle_count() == 0 {
+            None
+        } else {
+            let (first, m0) = &files[0];
+            let stem = first
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(first)
+                .rsplit_once('.')
+                .map(|(s, _)| s)
+                .unwrap_or(first);
+            let verbatim = files.len() == 1
+                && *m0 == Affine3A::IDENTITY
+                && first.to_ascii_lowercase().ends_with(".glb");
+            let mut res = format!("mvr/{}.glb", slug(stem));
+            let mut n = 2;
+            while self.out.resources.contains_key(&res) {
+                res = format!("mvr/{}-{n}.glb", slug(stem));
+                n += 1;
+            }
+            let bytes = if verbatim {
+                self.mvr.resources.get(first).cloned()
+            } else {
+                None
+            };
+            match bytes
+                .map(Ok)
+                .unwrap_or_else(|| merged.to_glb("Beamyard MVR import"))
+            {
+                Ok(b) => {
+                    self.out.resources.insert(res.clone(), b);
+                    Some(res)
+                }
+                Err(e) => {
+                    self.out
+                        .warnings
+                        .push(format!("\"{name}\": could not convert its mesh: {e}"));
+                    None
+                }
+            }
+        };
+        self.composed.insert(key, resource.clone());
+        resource
     }
 
     fn placeholder(&mut self, name: &str, t: &mut Transform) -> ObjectKind {
@@ -544,6 +709,92 @@ mod tests {
             ObjectKind::Fixture { mode, .. } => assert_eq!(mode, "Mode A"),
             _ => panic!(),
         }
+    }
+
+    #[test]
+    fn geometry3d_meshes_become_mesh_objects() {
+        // A 2 m x 1 m x 0.5 m box as glb (meters) and as 3ds (millimeters).
+        let lib = by_library::primitives::cuboid(Vec3::ZERO, Vec3::new(2.0, 1.0, 0.5));
+        let glb = by_gdtf::glb::write_glb(
+            &[by_gdtf::glb::GlbMesh {
+                positions: &lib.positions,
+                normals: &lib.normals,
+                indices: &lib.indices,
+                color: Some([0.8, 0.1, 0.1, 1.0]),
+                metallic_roughness: None,
+            }],
+            "t",
+        )
+        .unwrap();
+        let mut mm = ModelMesh::from_glb(&glb).unwrap();
+        mm.scale(Vec3::splat(1000.0));
+        let tds = by_gdtf::model_mesh::write_3ds(&mm);
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<GeneralSceneDescription verMajor="1" verMinor="6">
+  <Scene>
+    <AUXData>
+      <Symdef name="Riser" uuid="S1"><ChildList><Geometry3D fileName="riser.3ds"/></ChildList></Symdef>
+    </AUXData>
+    <Layers><Layer name="Set" uuid="L1"><ChildList>
+      <SceneObject name="Box" uuid="O1">
+        <Matrix>{1,0,0}{0,1,0}{0,0,1}{1000,2000,0}</Matrix>
+        <Geometries><Geometry3D fileName="box.glb"/></Geometries>
+      </SceneObject>
+      <SceneObject name="Box 2" uuid="O2">
+        <Geometries><Geometry3D fileName="box.glb"/></Geometries>
+      </SceneObject>
+      <SceneObject name="Risers" uuid="O3">
+        <Geometries>
+          <Symbol uuid="X1" symdef="S1"/>
+          <Symbol uuid="X2" symdef="S1"><Matrix>{1,0,0}{0,1,0}{0,0,1}{3000,0,0}</Matrix></Symbol>
+        </Geometries>
+      </SceneObject>
+      <Truss name="Odd truss" uuid="T1">
+        <Geometries><Geometry3D fileName="box.glb"/></Geometries>
+      </Truss>
+      <SceneObject name="Broken" uuid="O4">
+        <Geometries><Geometry3D fileName="missing.3ds"/></Geometries>
+      </SceneObject>
+    </ChildList></Layer></Layers>
+  </Scene>
+</GeneralSceneDescription>"#;
+        let archive = by_gdtf::write_zip(&[
+            ("GeneralSceneDescription.xml", xml.as_bytes()),
+            ("box.glb", &glb),
+            ("riser.3ds", &tds),
+        ])
+        .unwrap();
+        let mvr = MvrScene::from_bytes(&archive).unwrap();
+        let r = import_mvr(&mvr, &Catalog::builtin());
+
+        let res_of = |n: &str| match &by_name(&r.scene, n).kind {
+            ObjectKind::Mesh { resource } => resource.clone(),
+            k => panic!("{n}: {k:?}"),
+        };
+        // Single glb, kept verbatim and shared.
+        let b = res_of("Box");
+        assert_eq!(b, "mvr/box.glb");
+        assert_eq!(r.resources[&b], glb);
+        assert_eq!(res_of("Box 2"), b);
+        assert_eq!(res_of("Odd truss"), b);
+        let bx = by_name(&r.scene, "Box");
+        assert!((bx.transform.translation - Vec3::new(1.0, 2.0, 0.0)).length() < 1e-6);
+        // Two 3ds symbols (mm) baked into one glb in meters.
+        let risers = res_of("Risers");
+        let mesh = ModelMesh::from_glb(&r.resources[&risers]).unwrap();
+        let (lo, hi) = mesh.bounds().unwrap();
+        assert!((lo - Vec3::ZERO).length() < 1e-4, "{lo}");
+        assert!((hi - Vec3::new(5.0, 1.0, 0.5)).length() < 1e-4, "{hi}");
+        assert_eq!(mesh.triangle_count(), 24);
+        assert_eq!(r.resources.len(), 2);
+        // Missing file → placeholder + warning.
+        assert_eq!(
+            by_name(&r.scene, "Broken").kind,
+            ObjectKind::LibraryItem {
+                item: PLACEHOLDER_ITEM.into()
+            }
+        );
+        assert!(r.warnings.iter().any(|w| w.contains("missing.3ds")));
     }
 
     #[test]

@@ -35,7 +35,7 @@ fn generic_fixtures_parse_without_warnings_and_match_sources() {
         let ft = FixtureType::from_gdtf_bytes(&bytes).unwrap();
         assert!(ft.warnings.is_empty(), "{name}: {:?}", ft.warnings);
         assert_eq!(ft.manufacturer, "Generic");
-        assert_eq!(ft.data_version, "1.1");
+        assert_eq!(ft.data_version, "1.2");
         assert!(!ft.dmx_modes.is_empty());
         for m in &ft.dmx_modes {
             assert!(ft.mode_footprint(&m.name).unwrap() > 0);
@@ -74,7 +74,8 @@ fn moving_spot_structure() {
 
     // Models.
     let base = ft.model("Base").unwrap();
-    assert!((base.length - 0.45).abs() < 1e-6);
+    assert!((base.length - 0.49).abs() < 1e-6);
+    assert_eq!(base.file.as_deref(), Some("generic_spot_base"));
     assert_eq!(base.primitive_type, PrimitiveType::Base);
 
     // Mode / channels.
@@ -250,4 +251,78 @@ fn errors_are_descriptive() {
     // Case-insensitive description.xml name.
     let z = write_zip(&[("Description.xml", b"<GDTF><FixtureType Name=\"x\"/></GDTF>")]).unwrap();
     assert_eq!(FixtureType::from_gdtf_bytes(&z).unwrap().name, "x");
+}
+
+#[test]
+fn generic_fixtures_have_fitting_glb_models() {
+    for name in ALL {
+        let ft = load(name);
+        let src = generic_dir().join("src").join(name);
+        let mut with_file = 0;
+        for model in &ft.models {
+            let Some(file) = &model.file else { continue };
+            with_file += 1;
+            let (path, bytes) = ft.model_file(model).unwrap();
+            assert_eq!(path, format!("models/gltf/{file}.glb"));
+            assert_eq!(
+                std::fs::read(src.join(path)).unwrap(),
+                bytes,
+                "{name}/{path} is stale: rerun the packer"
+            );
+            assert!(bytes.len() < 300_000);
+            let mesh = ft.model_mesh(model).unwrap().unwrap();
+            assert!(mesh.triangle_count() > 50, "{name}/{}", model.name);
+            let (lo, hi) = mesh.bounds().unwrap();
+            let dims = Vec3::new(model.length, model.width, model.height);
+            assert!(
+                (hi - lo - dims).abs().max_element() < 1e-4,
+                "{name}/{}: {:?} vs {dims:?}",
+                model.name,
+                hi - lo
+            );
+        }
+        assert!(with_file >= 1, "{name}: no model files");
+    }
+    // Head of the spot: tilt axis at the origin, lens at the bottom.
+    let ft = load("generic-moving-spot");
+    let head = ft.model_mesh(ft.model("Head").unwrap()).unwrap().unwrap();
+    let (lo, hi) = head.bounds().unwrap();
+    assert!(lo.z < -0.19 && hi.z > 0.15, "{lo} {hi}");
+    assert!(head.parts.iter().any(|p| {
+        p.material
+            .as_ref()
+            .is_some_and(|m| m.metallic > 0.8 && m.roughness < 0.1)
+    }));
+}
+
+#[test]
+fn model_file_prefers_glb_and_falls_back_to_3ds() {
+    let mut ft = load("generic-led-par");
+    let model = ft.model("Body").unwrap().clone();
+    let glb = ft
+        .resources
+        .remove("models/gltf/generic_par_body.glb")
+        .unwrap();
+    assert!(ft.model_file(&model).is_none());
+    // A 3DS version of the same mesh in millimeters.
+    let mut mesh = crate::ModelMesh::from_glb(&glb).unwrap();
+    mesh.scale(Vec3::splat(1000.0));
+    ft.resources.insert(
+        "models/3ds/generic_par_body.3ds".into(),
+        crate::model_mesh::write_3ds(&mesh),
+    );
+    ft.resources
+        .insert("models/svg/generic_par_body.svg".into(), b"<svg/>".to_vec());
+    let (path, _) = ft.model_file(&model).unwrap();
+    assert_eq!(path, "models/3ds/generic_par_body.3ds");
+    let loaded = ft.model_mesh(&model).unwrap().unwrap();
+    let (lo, hi) = loaded.bounds().unwrap();
+    let dims = Vec3::new(model.length, model.width, model.height);
+    assert!((hi - lo - dims).abs().max_element() < 1e-4);
+    ft.resources
+        .insert("models/gltf/generic_par_body.glb".into(), glb);
+    assert_eq!(
+        ft.model_file(&model).unwrap().0,
+        "models/gltf/generic_par_body.glb"
+    );
 }
