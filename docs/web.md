@@ -89,7 +89,20 @@ workspace `assets/` when run via cargo.
 
 User files (GDTF, MVR, `.byard`) are loaded via File → Open / Import in the browser (file picker). Uploaded GDTFs last for the session.
 
-Test hooks: `?select=<name>[|<name>…]` selects objects at startup; `?open=<url>` fetches and opens a `.byard` / `.mvr` / `.gdtf` (relative to the page); `?frame=1` frames the selection (`frame=clear` deselects afterwards) and `?orbit=<yaw>,<pitch>[,<zoom>]` sets the view (degrees, distance factor); `?haze=0.6&gobo=3&prism=3&split=0.5&proj=0` forces a look (natively via `BEAMYARD_SELECT` / `BEAMYARD_LOOK`).
+Test hooks: `?select=<name>[|<name>…]` selects objects at startup; `?open=<url>` fetches and opens a `.byard` / `.mvr` / `.gdtf` (relative to the page); `?frame=1` frames the selection (`frame=clear` deselects afterwards) and `?orbit=<yaw>,<pitch>[,<zoom>]` sets the view (degrees, distance factor); `?walk=<x>,<y>,<z>[,<yaw>,<pitch>]` starts in first-person walk mode with the eye at core position `(x, y, z)` (meters, Z-up; the feet settle on the floor/stage below), heading `yaw` (degrees, 0 = looking upstage along +Y, counter-clockwise positive) and `pitch` (degrees, positive looks up), e.g. `?walk=0,-10,1.7,0,8` stands in the audience; `?haze=0.6&gobo=3&prism=3&split=0.5&proj=0` forces a look (natively via `BEAMYARD_SELECT` / `BEAMYARD_WALK` / `BEAMYARD_LOOK`).
+
+## Walk mode
+
+`V` (or the toolbar's "Walk (V)") switches the viewport to a first-person
+camera; `Esc` (or `V`) returns to the orbit camera, focused a few meters in
+front of you. WASD / arrow keys walk (1.4 m/s, `Shift` runs at 4 m/s), the
+mouse wheel scales the speed, and holding the right mouse button looks
+around, so no pointer lock is needed in the browser ("Lock pointer" hides
+and locks it while looking). The eye stays 1.70 m above the floor or the top
+of stage decks/risers/stairs (steps up to 0.45 m are climbed, so use the
+stairs to get onto a high stage); "Fly" lifts that (`Space`/`E` up,
+`C`/`Q` down). The FOV slider (default 70°) only affects walk mode. Keys are
+ignored while a text field has focus; gizmo hotkeys are off in walk mode.
 
 ## Native-only extras
 

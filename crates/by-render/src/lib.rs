@@ -4,7 +4,8 @@
 //! [`by_core::Scene`] in 3D:
 //!
 //! - [`stage::StagePlugin`]: floor, 1 m grid, dark "show" lighting
-//! - [`camera::OrbitCameraPlugin`]: MA-like orbit/pan/zoom camera, `F` frames the selection
+//! - [`camera::OrbitCameraPlugin`]: MA-like orbit/pan/zoom camera, `F` frames the selection,
+//!   `V` toggles the first-person [`walk`] camera
 //! - [`scene_sync::SceneSyncPlugin`]: spawns/updates/despawns entities from the [`SceneResource`]
 //! - [`fixture::FixturePlugin`]: DMX → fixture state → yoke/head pose (bodies
 //!   from the GDTF models' glTF/3DS meshes, see [`model`])
@@ -37,6 +38,7 @@ pub mod scene_sync;
 pub mod selection;
 pub mod snap;
 pub mod stage;
+pub mod walk;
 
 pub use bevy;
 

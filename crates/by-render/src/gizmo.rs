@@ -463,8 +463,10 @@ fn gizmo_hotkeys(
     interaction: Res<GizmoInteraction>,
     placement: Res<Placement>,
     mut selection: ResMut<Selection>,
+    walk: Option<Res<crate::walk::WalkCamera>>,
 ) {
-    if input.keyboard_blocked {
+    // WASD/Esc belong to the walk camera while it is active.
+    if input.keyboard_blocked || walk.is_some_and(|w| w.active() || w.enabled) {
         return;
     }
     if keys.just_pressed(KeyCode::KeyW) {

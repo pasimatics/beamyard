@@ -4,6 +4,7 @@
 //! - right or middle drag: pan
 //! - wheel: zoom (dolly towards the focus)
 //! - `F`: frame the selection (or the whole scene if nothing is selected)
+//! - `V`: first-person walk mode ([`crate::walk`])
 //!
 //! Left-drag orbiting is suppressed while the transform gizmo or a
 //! placement owns the mouse ([`crate::gizmo::GizmoInteraction`]).
@@ -20,11 +21,38 @@ pub struct OrbitCameraPlugin;
 
 impl Plugin for OrbitCameraPlugin {
     fn build(&self, app: &mut App) {
+        use crate::walk;
         app.init_resource::<FrameRequest>()
+            .init_resource::<walk::WalkCamera>()
+            .init_resource::<walk::WalkSurfaces>()
             .add_systems(Startup, spawn_camera)
-            .add_systems(Update, (orbit_input, frame_selection, apply_orbit).chain());
+            .add_systems(
+                Update,
+                (
+                    walk::walk_hotkeys,
+                    walk::collect_walk_surfaces,
+                    walk::sync_walk_mode,
+                    walk::walk_input,
+                    walk::apply_walk,
+                )
+                    .chain()
+                    .in_set(WalkSystems)
+                    .after(crate::gizmo::GizmoSystems),
+            )
+            .add_systems(
+                Update,
+                (orbit_input, frame_selection, apply_orbit)
+                    .chain()
+                    .after(WalkSystems)
+                    .run_if(walk::orbit_mode),
+            );
     }
 }
+
+/// The walk camera's systems ([`crate::walk`]); the orbit systems run after
+/// them and only while walk mode is off.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WalkSystems;
 
 /// Orbit camera state. Angles in radians, Bevy space.
 #[derive(Component, Debug, Clone, Copy)]

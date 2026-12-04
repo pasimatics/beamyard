@@ -8,7 +8,9 @@
 //! Ctrl+N/O/S new/open/save (Shift+Ctrl+S save as), Ctrl+D duplicate,
 //! Delete, Ctrl+A select all, Ctrl+G / Shift+Ctrl+G group/ungroup, H hide
 //! selection, Alt+H unhide all. The viewport handles W/E (move/rotate),
-//! L (local/world), F (frame) and Esc.
+//! L (local/world), F (frame), V (walk mode) and Esc; in walk mode
+//! WASD/arrows walk, Shift runs, the right mouse button looks around and
+//! Esc returns to the orbit camera.
 
 use crate::demo::next_free_address;
 use crate::editing::{self, execute, tree_order};
@@ -31,6 +33,7 @@ use by_render::coords::{core_rotation_from_euler_deg, core_rotation_to_euler_deg
 use by_render::fixture::FixtureProfiles;
 use by_render::gizmo::{GizmoMode, GizmoSpace, Placement, TransformGizmo};
 use by_render::library::LibraryCatalog;
+use by_render::walk::WalkCamera;
 use by_render::{
     DmxSource, HiddenObjects, RenderSettings, SceneResource, Selection, ViewportInput,
 };
@@ -92,6 +95,7 @@ pub struct ViewRes<'w, 's> {
     pub dmx: Res<'w, DmxSource>,
     pub window: Single<'w, 's, &'static Window, With<PrimaryWindow>>,
     pub camera: Single<'w, 's, &'static mut Camera, With<MainCamera>>,
+    pub walk: ResMut<'w, WalkCamera>,
 }
 
 impl EditorRes<'_> {
@@ -219,6 +223,8 @@ pub fn ui_system(
             ui.horizontal(|ui| {
                 toolbar(ui, &mut ed);
                 ui.separator();
+                walk_controls(ui, &mut view.walk);
+                ui.separator();
                 ui.checkbox(&mut view.demo.enabled, "Demo DMX");
                 ui.checkbox(&mut view.settings.beams, "Beams");
                 ui.add(egui::Slider::new(&mut view.settings.haze, 0.0..=1.0).text("Haze"));
@@ -237,6 +243,10 @@ pub fn ui_system(
             ui.horizontal(|ui| {
                 ui.label(&view.net.0);
                 ui.separator();
+                if view.walk.active() {
+                    ui.label(egui::RichText::new(walk_hud(&view.walk)).strong());
+                    ui.separator();
+                }
                 let hint = if ed.placement.object.is_some() {
                     "Click to place · Esc / right click cancels".to_string()
                 } else {
@@ -628,6 +638,43 @@ fn toolbar(ui: &mut egui::Ui, ed: &mut EditorRes) {
         });
     ui.checkbox(&mut g.connector_snap, "Connectors")
         .on_hover_text("Snap truss and other library items onto each other's connectors");
+}
+
+/// Walk-mode toggle and its settings (next to the gizmo controls).
+fn walk_controls(ui: &mut egui::Ui, walk: &mut WalkCamera) {
+    ui.toggle_value(&mut walk.enabled, "Walk (V)")
+        .on_hover_text(
+            "First-person walk mode: WASD/arrows move, Shift runs, hold the right mouse button \
+         to look, wheel changes the speed, Esc leaves",
+        );
+    if walk.enabled {
+        ui.checkbox(&mut walk.fly, "Fly")
+            .on_hover_text("Fly freely: Space/E up, C/Q down");
+        ui.checkbox(&mut walk.pointer_lock, "Lock pointer")
+            .on_hover_text("Hide and lock the pointer while looking around");
+        ui.add(
+            egui::Slider::new(&mut walk.fov_deg, 30.0..=110.0)
+                .text("FOV")
+                .suffix("°")
+                .integer(),
+        );
+    }
+}
+
+/// One-line HUD of the walk camera for the status bar.
+pub fn walk_hud(walk: &WalkCamera) -> String {
+    let mode = match (walk.fly, walk.running) {
+        (true, _) => "Fly",
+        (false, true) => "Walk (running)",
+        (false, false) => "Walk",
+    };
+    format!(
+        "{mode} · {:.1} m/s (Shift {:.1}) · eye {:.2} m (ground {:.2} m) · WASD move · RMB look · wheel speed · Esc exit",
+        walk.current_speed(),
+        walk.run_speed,
+        walk.eye.y,
+        walk.feet,
+    )
 }
 
 fn library(

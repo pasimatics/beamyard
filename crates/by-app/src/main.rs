@@ -106,6 +106,7 @@ fn main() {
                 .after(by_render::gizmo::GizmoSystems),
             select_on_startup,
             startup_view,
+            startup_walk,
         ),
     );
     #[cfg(target_arch = "wasm32")]
@@ -239,6 +240,35 @@ fn startup_view(
     }
 }
 
+/// Parses `x,y,z,yaw,pitch` (core meters / degrees; yaw and pitch
+/// default to 0) into a Bevy eye position and radians.
+fn parse_walk_pose(v: &str) -> Option<(Vec3, f32, f32)> {
+    let n: Vec<f32> = v
+        .split(',')
+        .map(|x| x.trim().parse().ok())
+        .collect::<Option<_>>()?;
+    if n.len() < 3 {
+        return None;
+    }
+    let eye = by_render::coords::vec_to_bevy(Vec3::new(n[0], n[1], n[2]));
+    let deg = |i: usize| n.get(i).copied().unwrap_or(0.0).to_radians();
+    Some((eye, deg(3), deg(4)))
+}
+
+/// Startup hook `walk=<x>,<y>,<z>,<yaw>,<pitch>`: start in walk mode with
+/// the eye at core position `(x, y, z)` (meters, Z-up), heading `yaw`
+/// (degrees, 0 = looking upstage along +Y, counter-clockwise positive) and
+/// `pitch` (degrees, positive looks up). The feet start at `z − 1.70` and
+/// settle on the floor / stage below.
+fn startup_walk(mut walk: ResMut<by_render::walk::WalkCamera>, mut done: Local<bool>) {
+    if std::mem::replace(&mut *done, true) {
+        return;
+    }
+    if let Some((eye, yaw, pitch)) = startup_param("walk").as_deref().and_then(parse_walk_pose) {
+        walk.start_at(eye, yaw, pitch);
+    }
+}
+
 /// Web test hook `?open=<url>`: fetch a `.byard` / `.mvr` / `.gdtf` file
 /// (relative to the page) and open it like a picked file.
 #[cfg(target_arch = "wasm32")]
@@ -346,6 +376,22 @@ fn run_demo_generator(
         demo::stop(&dmx.0);
     }
     demo.was_enabled = demo.enabled;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_walk_pose() {
+        let (eye, yaw, pitch) = parse_walk_pose("1, -10, 1.7, 90, 10").unwrap();
+        assert!(eye.distance(Vec3::new(1.0, 1.7, 10.0)) < 1e-6);
+        assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!((pitch - 10f32.to_radians()).abs() < 1e-6);
+        assert_eq!(parse_walk_pose("1,2,3").map(|p| p.1), Some(0.0));
+        assert!(parse_walk_pose("1,2").is_none());
+        assert!(parse_walk_pose("a,b,c").is_none());
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
